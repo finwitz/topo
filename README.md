@@ -49,7 +49,7 @@ Topo installs as a Claude Code plugin. Clone this repository once, then add it a
 marketplace and install the plugin from it:
 
 ```bash
-git clone <this repository's URL> topo
+git clone https://github.com/finwitz/topo.git
 ```
 
 ```bash
