@@ -26,7 +26,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOPO = os.path.dirname(HERE)
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 SOURCES = ("topo.config.json", "skeleton.json", "flows.json")
 
 INSTRUCTIONS = """Topo maps are zoomable maps of software systems read from their code: applications, subsystems,
