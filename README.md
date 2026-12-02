@@ -192,7 +192,8 @@ and says when a clone has moved on since its map was made. It needs only Python.
 - **Semantic zoom.** As many levels as the code has: from the whole ecosystem through applications,
   subsystems and modules down to classes and their methods (a deep map of werkzeug has eight). The level
   rail names each level on the path you're on. A box opens into its children once it is big enough on
-  screen; at the deepest level a card shows what the code does, how it works and a verbatim excerpt.
+  screen; at the deepest level a card shows what the code does, how it works and a verbatim excerpt, and
+  the rail moves to that level (Function, Method) once the view closes in on the card.
 - **Connections that roll up.** Calls, network requests, reads and writes, triggers and tests are
   drawn between whatever boxes are visible, bundled and counted as you zoom out.
 - **Evidence.** Every box cites the files and lines it came from, linked into the code at the mapped
