@@ -153,6 +153,23 @@ Cross-area journeys are the part no single agent can write. Put them in `flows.j
 ids, and check every sentence against the code or the nodes' own details: these are what
 newcomers read first. List the best 3 to 5 under `"feature"`.
 
+### The Features view
+
+Ask before the mapping starts whether there is a roadmap, PRD, backlog or feature list for the product,
+since that list is what turns the view from "what is built" into "what is built against what was
+planned". The view itself is made after the flows, from the finished map and not from the code again:
+
+```bash
+python3 -I pipeline/features.py brief <map> --reference <map>/reference/<list>.md --out <map>/features-brief.md
+# one agent writes <map>/features.json from the brief
+python3 -I pipeline/finish.py <map>      # runs the features check with the rest
+```
+
+Without a list, leave `--reference` out: the tree and each feature's status still come from the code.
+The check re-runs the agent's search terms for every item it marked "not found", and an item with hits
+becomes "check by hand"; read both kinds in the code before the map goes anywhere. The list stays in
+the map folder. The design is in `docs/features-view.md`.
+
 ## 7. Test, then publish
 
 ```

@@ -45,6 +45,19 @@ used about 26 million tokens with one agent, standard 70 million with three and 
 seven; a small repository at standard used about 4.4 million. Tell the user these figures when they
 ask what a depth costs.
 
+**Features.** A map can carry a second view, Features: what the product does, feature by feature, each
+marked built, partial or documents only. Given a roadmap, PRD, backlog or feature list, it also scores
+that list against the code (matched, not found, to check by hand), which is how a map shows what is
+planned and not built yet. When the request already settles it (a list they gave or pointed at, "with
+the features view", "only the map"), follow it. Otherwise ask once, before step 1 and together with the
+depth question when there is one: do they have a roadmap, PRD or feature list for this product? Offer
+three answers (in Claude Code, as a question with options): a list, which they give as a file or paste;
+no list, but the feature tree from the code alone; or no Features view. Say it adds one agent after the
+map is finished (about 3.5 million tokens and 13 minutes on the three-repository Saleor example). When
+nobody can answer (a scheduled or unattended run), leave it out and say so in the hand-over. Put a list
+they give in `<map>/reference/` (a pasted one as a Markdown file): it stays in the map folder, never in
+the Topo repository or the mapped ones.
+
 1. **Start the map.** `python3 -I <topo>/pipeline/init.py <repo> [<repo> ...] [--name <name>] [--out <folder>] [--depth <depth>]`
    writes `topo.config.json`, `skeleton.json`, `clones.json`, a read-only `checkout/` from `git archive`
    at each repository's HEAD, and `ORIENT.md`. Tell the user if it warns about uncommitted changes:
@@ -106,11 +119,11 @@ ask what a depth costs.
 8. **Featured flows.** Pick 2 to 5: with several areas, write ones that cross them in `<map>/flows.json`,
    every sentence checked against the boxes; with one area, feature the agent's best flows. List them as
    `"feature": [["<flow id>", "short label"], ...]` in `flows.json`, and run `finish.py <map>` once more.
-   **Features (optional).** When the user wants the Features view (what the product does, and its gaps
-   against a roadmap, PRD or feature list they give you), run
-   `python3 -I <topo>/pipeline/features.py brief <map> [--reference <their list>] --out <map>/features-brief.md`
+   **Features.** When the user chose the Features view (see Features above), run
+   `python3 -I <topo>/pipeline/features.py brief <map> [--reference <map>/reference/<their list>] --out <map>/features-brief.md`
    and give the brief to one agent (Sonnet in Claude Code) to write `<map>/features.json`; then run
-   `finish.py <map>` once more. Keep the user's list in the map folder, never in the Topo repository.
+   `finish.py <map>` once more. It prints the list's score: re-read every "not found" and "check by
+   hand" item in the code before the hand-over, and correct `features.json` where the code has it.
 9. **Verify findings.** Agents report defects and doc-versus-code mismatches in their replies. Re-read
    each one in the code (or have an agent do it and reply with the result) with a verdict, severity,
    evidence and the smallest fix, then write them to `<map>/FINDINGS.md` yourself: subagents reply, they
@@ -122,6 +135,8 @@ ask what a depth costs.
     to run; don't call the page tested. Open the page for the user
     (`open` on macOS, `xdg-open` on Linux, `explorer.exe` from WSL) and tell them where it is, its depth,
     what the map covers, the confirmed findings, and that `ANALYSIS.md` and `BUILDOUT.md` sit next to it.
+    With a Features view, give the list's score and name what was not found; without one, say that
+    asking for it later adds it to this map without mapping again.
     The page is one HTML file: it can be hosted anywhere static.
 11. **Sharing a private map.** To publish an anonymized copy of a client's map, use the `share` skill.
     A map of the user's own repositories needs no copy.

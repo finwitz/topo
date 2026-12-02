@@ -106,6 +106,10 @@ The `map` skill runs the whole method:
 4. Scripts check every citation against the snapshot, merge the slices, write guided flows and an
    analysis, and Claude opens the finished page for you.
 
+Before it starts, Claude asks once whether you have a roadmap, a PRD or a feature list for the product.
+With one, the map also shows what was planned and is not in the code yet (the Features view, below);
+without one you can still have the feature tree from the code alone, or leave the view out.
+
 The map is one HTML file, `~/topo-maps/<name>/dist/index.html`. Open it locally, send it, or host it
 anywhere static. `ANALYSIS.md` (coupling, the most depended-on parts, duplication, unfinished work) and
 `BUILDOUT.md` (a draft plan) sit next to it.
@@ -202,12 +206,13 @@ and says when a clone has moved on since its map was made. It needs only Python.
 - **Details.** Click a box for how it works, its files, what it uses and what uses it.
 - **Guided flows.** Narrated walkthroughs that fly the camera along a real path through the system,
   step by step, with replay.
-- **Features (optional).** What the product does for its users, as a tree of areas and features, each
+- **Features.** What the product does for its users, as a tree of areas and features, each
   one citing the boxes that build it and marked built, partial or documents only. Give it a roadmap,
   a PRD or a competitor's feature list and it scores the list against the code: matched, not found
   (with the terms searched for, run again by a script), or to check by hand. One agent writes it from
   the finished map, with about 3.5 million tokens on the Saleor example (`pipeline/features.py`); click
-  a feature to light it up on the map.
+  a feature to light it up on the map. The `map` skill asks for the list before it starts, and the view
+  can be added to a finished map later without mapping again.
 - **Insights.** The strongest coupling between subsystems, the most depended-on parts, unfinished work
   with the most dependents, and build status by subsystem.
 - **Stack, search, boundaries and export.** Every outside service and technology, search with `/`,
