@@ -33,7 +33,9 @@ kbd { font-family: var(--font-mono); font-size: 11px; padding: 1px 5px; border: 
 .crumbs button:hover { background: var(--accent-soft); color: var(--ink); }
 .crumbs button:last-child { color: var(--ink); font-weight: 600; }
 .crumbs .sep { color: var(--ink-3); font-size: 12px; }
-.bar-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+/* the tools never leave the bar: when it runs out of room the search prompt gives up its width first */
+.bar-actions { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
+.bar-actions > .btn { flex: none; }
 .btn {
   display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px;
   border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); cursor: pointer; font-size: 13px; font-weight: 500;
@@ -43,7 +45,8 @@ kbd { font-family: var(--font-mono); font-size: 11px; padding: 1px 5px; border: 
 .btn:disabled { opacity: .45; cursor: default; }
 .btn svg { width: 15px; height: 15px; flex: none; }
 .btn .lbl-wide { display: inline; }
-.search-btn { min-width: 210px; max-width: 330px; flex: 0 1 auto; justify-content: space-between; color: var(--ink-3); }
+.bar-actions > .search-btn { flex: 0 1 auto; }
+.search-btn { min-width: 44px; max-width: 330px; justify-content: space-between; color: var(--ink-3); overflow: hidden; }
 .search-btn > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 /* where you are, as a prompt: click it (or press /) to search or type a command */
 .loc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px/1 var(--font-mono); color: var(--ink-2); }
@@ -300,6 +303,11 @@ button.tag:hover, button.tag[aria-pressed="true"] { border-color: var(--accent);
   .search-btn { min-width: 0; }
   .search-btn kbd, .btn .lbl-wide { display: none; }
 }
+/* a map with a Features view has one more tool in the bar, so each step comes about 100px sooner */
+@media (max-width: 1660px) { .bar:has(#btn-features:not([hidden])) .stats .stamp { display: none; } }
+@media (max-width: 1620px) { .bar:has(#btn-features:not([hidden])) .stat.opt { display: none; } }
+@media (max-width: 1340px) { .bar:has(#btn-features:not([hidden])) .stat.mid { display: none; } }
+@media (max-width: 1280px) { .bar:has(#btn-features:not([hidden])) .stats { display: none; } }
 /* ---------- features view: the product's features as a tree, over the map ---------- */
 .fview { position: absolute; inset: 0; z-index: 6; overflow: auto; background: var(--paper); padding: 22px max(28px, env(safe-area-inset-right, 0px)) 48px max(28px, env(safe-area-inset-left, 0px)); }
 .fv-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; }
@@ -890,6 +898,7 @@ const cv = $('#map');
 const ctx = cv.getContext('2d');
 const HAS_LS = 'letterSpacing' in ctx;
 let W = 0, H = 0, DPR = 1;
+const LEAF_OPEN = 250;  // a box with nothing inside shows its detail and code from this size (px, shorter side)
 let T = d3.zoomIdentity;
 let kFit = 1;
 // Until the view moves, a resize fits the whole map again (a page can open in a pane still growing).
@@ -937,10 +946,15 @@ function flyTo(n, opts = {}) {
   fitOnResize = false;
   let x0 = n.x0, y0 = n.y0, x1 = n.x1, y1 = n.y1;
   if (opts.with) { x0 = Math.min(x0, opts.with.x0); y0 = Math.min(y0, opts.with.y0); x1 = Math.max(x1, opts.with.x1); y1 = Math.max(y1, opts.with.y1); }
-  // in a narrow window a region's fit can sit below the zoom that opens it: go at least that far
-  const minK = opts.with || !n.kids.length ? 0 : (n.matrix || n.stepRow) && n.root.colW ? 100 / n.root.colW : n.depth === 0 ? kFit * 1.2 : 0;
-  go(fitTransform(x0, y0, x1, y1, opts.pad ?? (n.kids.length ? 0.035 : 0.12), minK), opts.dur);
+  go(fitTransform(x0, y0, x1, y1, opts.pad ?? (n.kids.length ? 0.035 : 0.12), opts.with ? 0 : fitFloor(n)), opts.dur);
 }
+// in a narrow window a region's fit can sit below the zoom that opens it: go at least that far
+const fitFloor = n => !n.kids.length ? 0 : (n.matrix || n.stepRow) && n.root.colW ? 100 / n.root.colW : n.depth === 0 ? kFit * 1.2 : 0;
+// the zoom flyTo lands on for a box
+const fitK = n => fitTransform(n.x0, n.y0, n.x1, n.y1, n.kids.length ? 0.035 : 0.12, fitFloor(n)).k;
+// the zoom for reading a box with nothing inside: its own fit, and always a step past the fit of the box around
+// it (a tall box beside its siblings fits at the same zoom as the box that holds them)
+const readK = n => Math.max(fitK(n), n.p ? fitK(n.p) * 1.25 : 0);
 function resize() {
   const r = stage.getBoundingClientRect();
   const cx = (W / 2 - T.x) / T.k, cy = (H / 2 - T.y) / T.k, first = W === 0;
@@ -1678,7 +1692,7 @@ function drawCard(n, r, a) {
     text(fitLine(key, n.name, r.w - 6), r.x + 3, r.y + r.h / 2 + 0.5);
     ctx.textBaseline = 'top'; ctx.globalAlpha = 1; return;
   }
-  const big = m >= 250 && !n.kids.length;
+  const big = m >= LEAF_OPEN && !n.kids.length;
   const ts = q2(clamp(m * (big ? 0.07 : 0.1), 9.5, big ? 30 : 23));
   // tag row
   if (r.h > 58 && r.w > 96) {
@@ -2388,10 +2402,19 @@ const locTitle = () => (META.title || '').replace(/\s*\bTopo$/, '').trim();
 const locBox = () => selected ? selected.id : (curPath.length ? curPath[curPath.length - 1].id : 'everything');
 const locLine = () => ['topo', locTitle(), levelLabel(Math.max(0, lastRail)), locBox()].filter(Boolean).join(' · ');
 let curPath = [];
+// the boxes the view has opened, outermost first: each box whose parts are showing, and at the end a box with
+// nothing inside once the view has closed in on it (a function you are reading): drawn large enough to show its
+// detail and code, and at its reading zoom or nearly, so the level of the box around it is still a stop
+function openedPath() {
+  const open = curPath.filter(n => n.kids.length && kidsIn(n) >= 0.5), tail = curPath[curPath.length - 1];
+  if (tail && !tail.kids.length && open.length === curPath.length - 1
+    && Math.min(tail.x1 - tail.x0, tail.y1 - tail.y0) * T.k >= LEAF_OPEN && T.k >= readK(tail) * 0.9) open.push(tail);
+  return open;
+}
 function updateRail() {
   curPath = centerPath();
-  const open = curPath.filter(n => n.kids.length && kidsIn(n) >= 0.5).length;
-  const lv = Math.min(open, LEVEL_COUNT - 1);
+  const opened = openedPath();
+  const lv = Math.min(opened.length, LEVEL_COUNT - 1);
   const names = curPath.map(n => n.tok).join('/');
   if (lv !== lastRail || names !== lastRailNames) {
     lastRail = lv; lastRailNames = names;
@@ -2406,7 +2429,7 @@ function updateRail() {
   }
   const loc = locLine();
   if (loc !== lastLoc) { lastLoc = loc; const t = locTitle(); $('#loc').innerHTML = `topo <i>·</i> ${t ? `<span class="t">${esc(t)} <i>·</i> </span>` : ''}${esc(levelLabel(lv))} <i>·</i> ${esc(locBox())}`; }
-  const here = selected || (curPath.filter(n => n.kids.length && kidsIn(n) >= 0.5).pop()) || null;
+  const here = selected || opened[opened.length - 1] || null;
   const whereKey = lv + '|' + (here ? here.tok : '');
   if (whereKey !== lastWhere) {
     lastWhere = whereKey;
@@ -2416,7 +2439,7 @@ function updateRail() {
   }
   const showHint = lv === 0 && !flow && !hintOff && !selected && dockEl.hidden;
   if (hintEl.hidden === showHint) hintEl.hidden = !showHint;
-  const crumbNodes = selected ? pathOf(selected) : curPath.filter(n => n.kids.length && kidsIn(n) >= 0.5);
+  const crumbNodes = selected ? pathOf(selected) : opened;
   const key = crumbNodes.map(n => n.tok).join('/') + (selected ? '*' : '');
   if (key !== lastCrumbKey) {
     lastCrumbKey = key;
@@ -2441,6 +2464,7 @@ function goLevel(i) {
   if (i === 0) return go(homeTransform());
   const target = curPath[i - 1];
   if (target && target.kids.length) return flyTo(target);
+  if (target) return go(fitTransform(target.x0, target.y0, target.x1, target.y1, 0.12, readK(target)));   // a box with nothing inside: close enough to read it
   const inset = panelInset();
   const k = T.k * Math.pow(2.6, Math.max(1, i - lastRail));
   const cx = ((W - inset) / 2 - T.x) / T.k, cy = (H / 2 - T.y) / T.k;

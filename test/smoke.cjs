@@ -297,6 +297,54 @@ const LAUNCH_SKIP_CODE = 77;
     if (!ok) failed = true;
     await ctx.close();
   }
+  // the top bar keeps every tool inside the window at any desktop width, and the level rail follows the view
+  // down to a box with nothing inside (a function being read)
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 } });
+    const page = await ctx.newPage();
+    if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
+    await page.goto('file://' + path.resolve(page_));
+    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+    const cut = [];
+    for (let w = 721; w <= 1761; w += 40) {
+      await page.setViewportSize({ width: w, height: 860 });
+      await page.waitForTimeout(60);
+      const over = await page.evaluate(() => {
+        const bar = document.querySelector('header.bar'), shown = e => e.offsetParent && e.getBoundingClientRect().width > 0;
+        const out = [...bar.querySelectorAll('button, a, summary')].filter(shown).filter(e => e.getBoundingClientRect().right > innerWidth + 0.5);
+        return out.map(e => e.id || e.textContent.trim().slice(0, 12)).concat(bar.scrollWidth > bar.clientWidth + 1 ? ['(the bar scrolls)'] : []);
+      });
+      if (over.length) cut.push(`${w}px: ${over.join(', ')}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.waitForTimeout(200);
+    // the deepest box that has code and nothing inside: fly to it, and the rail's level is the box itself
+    const leaf = await page.evaluate(() => {
+      const n = window.__topo.NODES.filter(x => !x.kids.length && x.code && x.p && x.p.kids.length > 1 && !x.p.strip && !x.p.lane && !x.p.matrix && !x.p.stepRow).sort((a, b) => b.depth - a.depth)[0];
+      return n ? { id: n.id, depth: n.depth } : null;
+    });
+    let rail = 'no box with code to test the rail on';
+    if (leaf) {
+      const at = () => page.evaluate(() => ({ level: window.__topo.state().level, here: (document.querySelector('#rail button.is-here .name') || {}).textContent, where: document.getElementById('where-nm').textContent }));
+      await page.evaluate(i => window.__topo.zoomTo(i), leaf.id);
+      await page.waitForTimeout(400);
+      await page.click(`#rail button[data-level="${leaf.depth + 1}"]`);
+      await page.waitForTimeout(1100);
+      const on = await at();
+      await page.click(`#rail button[data-level="${leaf.depth}"]`);
+      await page.waitForTimeout(1100);
+      const up = await at();
+      await page.click(`#rail button[data-level="${leaf.depth + 1}"]`);
+      await page.waitForTimeout(1100);
+      const back = await at();
+      const ok = on.level === leaf.depth + 1 && up.level === leaf.depth && back.level === leaf.depth + 1;
+      rail = ok ? `the rail reads "${on.here}" on a box with code, and steps up and back` : `FAILED rail (wanted level ${leaf.depth + 1}: ${JSON.stringify({ on, up, back })})`;
+      if (!ok) failed = true;
+    }
+    console.log(`bar and rail: ${cut.length ? 'FAILED, tools cut off at ' + cut.join(' | ') : 'every tool inside the window from 721 to 1761 px'}; ${rail}`);
+    if (cut.length) failed = true;
+    await ctx.close();
+  }
   await browser.close();
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
