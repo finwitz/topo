@@ -178,10 +178,11 @@ class Tools(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("OWNED TWICE src/b.py", r.stdout)
         # two areas for two code files: more than the depth suggests, so it says so
-        self.assertIn("MORE AREAS THAN SUGGESTED: 2 code areas where depth standard suggests 1", r.stdout)
+        self.assertIn("MORE AREAS THAN SUGGESTED: 2 code areas where depth standard suggests at most 1", r.stdout)
         brief = Path(self.t, "briefs", "one.md").read_text()
         self.assertIn("pipeline/SCHEMA.md", brief)
         self.assertNotIn("MAPPING_PLAYBOOK", brief)   # the brief stands alone: agents don't read the playbook
+        self.assertIn(f"{self.map}/work/one/", brief)  # agents run at once: each keeps its scratch files apart
         help_ = tool("brief.py", "--help")
         self.assertEqual(help_.returncode, 0)
         self.assertIn('"areas"', help_.stdout)
@@ -240,6 +241,32 @@ class DepthCheck(unittest.TestCase):
             self.assertEqual([depthcheck.full_depth(623, 3, lv) for lv in ("overview", "standard", "deep")],
                              [False, False, True])
             self.assertTrue(depthcheck.full_depth(54, 1, "standard"))
+
+    def test_more_areas_finish_sooner_not_deeper(self):
+        sys.path.insert(0, PIPE)
+        import depthcheck
+        # the floors are set for the areas the depth suggests, never for more
+        self.assertEqual([depthcheck.floor_areas(n, 3) for n in (1, 3, 18)], [1, 3, 3])
+        # standard on 623 definitions in 3 areas: 49 symbol boxes each, about 147 in all; in 18 areas the
+        # cap of 75 is divided by 6, so each needs 9 and the map about the same in all
+        self.assertEqual(depthcheck.symbols_needed(350, "standard", 3 / 18), 9)
+        self.assertEqual(depthcheck.symbols_needed(30, "standard", 3 / 18), 9)
+        self.assertEqual(depthcheck.symbols_needed(5, "standard", 3 / 18), 4)
+        self.assertEqual(depthcheck.symbols_needed(350, "deep", 7 / 18), 228)   # deep has no cap to divide
+        # excerpts are divided the same way, at least 2 an area; an overview's 3 an area stay at least 2
+        self.assertEqual([depthcheck.excerpts_per_area("standard", s) for s in (1, 3 / 18)], [10, 2])
+        self.assertEqual(depthcheck.excerpts_per_area("overview", 1 / 5), 2)
+        # whether every definition fits is decided by the suggested areas: 18 areas don't make standard deep
+        self.assertFalse(depthcheck.full_depth(623, depthcheck.floor_areas(18, 3), "standard"))
+        self.assertTrue(depthcheck.full_depth(623, 18, "standard"))
+
+    def test_brief_flags_an_area_far_larger_than_the_rest(self):
+        sys.path.insert(0, PIPE)
+        import brief
+        sizes = {"a": 1000, "b": 1200, "c": 900, "tests": 9000}
+        self.assertEqual(brief.large_areas(sizes), {"tests": 9000})
+        self.assertEqual(brief.large_areas({"a": 1000, "b": 9000}), {})   # fewer than four areas: no median to go by
+        self.assertEqual(brief.large_areas({"a": 1000, "b": 1200, "c": 900, "d": 2500}), {})
 
 
 class Depths(unittest.TestCase):

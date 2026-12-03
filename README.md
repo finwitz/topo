@@ -117,6 +117,11 @@ anywhere static. `ANALYSIS.md` (coupling, the most depended-on parts, duplicatio
 **How long, and how much.** At standard depth, a small repository (up to about a hundred code files) is
 one agent and takes minutes. Larger code gets one agent per area of about 100 to 300 boxes, all running
 in parallel, so the time stays about the same while usage grows: the Saleor example took eleven agents.
+A map takes as long as its largest area, so splitting into more, smaller areas makes it finish sooner,
+and the depth check still holds it to the floors of the suggested number, so it goes no deeper; the
+briefs flag an area far larger than the rest. In a test on werkzeug at standard, 24 small areas mapped
+in 6 minutes where 3 large ones took 19, with fewer tokens, and left more references between areas to
+fix after merging.
 Each agent works through a full context of reading, so the skill tells you the plan and waits for your
 yes before it launches more than four. In Claude Code the mapping agents run on Sonnet, which in our
 tests mapped as deep as Opus at a lower price per token, since the depth check holds every map to the

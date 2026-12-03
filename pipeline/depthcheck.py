@@ -24,6 +24,10 @@ Four measures, each with a floor:
   code excerpts       verbatim excerpts: at least 10 an area (the briefs ask for 10 to 15), or one per
                       symbol box when there are fewer.
 
+A map split into more areas than its depth suggests (init.py's suggestion for its size) is held to the
+floors of the suggested number: whether it can hold every public definition, the excerpts, and each
+area's cap divided among its areas. More, smaller areas make a map finish sooner, not deeper.
+
 Tests, docs, examples, vendored folders and generated code (by its name, a generated/ folder, or a
 "generated" or "do not edit" marker in its first lines) are left out, and so are TypeScript types. A
 file that defines only one or two public names (a component per file, say) counts as mapped at symbol
@@ -168,6 +172,30 @@ def map_level(map_dir):
         sys.exit(f"depthcheck: {map_dir}/topo.config.json: {e}")
 
 
+def code_file_count(checkout):
+    """The code files in a checkout, as init.py counts them to size a map: files in a language it
+    recognises, outside vendored folders, CSS left out."""
+    import init
+    n = 0
+    for d, dirs, fs in os.walk(checkout):
+        dirs[:] = [x for x in dirs if x not in VENDORED]
+        n += sum(1 for f in fs if "." in f and init.LANGS.get(f.rsplit(".", 1)[-1].lower()) not in (None, *init.NOT_CODE))
+    return n
+
+
+def sized_areas(checkout, level, defs_total):
+    """The most mapping areas the depth suggests for this checkout (the top of init.py's suggestion)."""
+    import init
+    suggested = init.agents_at(as_level(level), code_file_count(checkout), defs_total)
+    return max(int(x) for x in re.findall(r"\d+", suggested))
+
+
+def floor_areas(areas, sized):
+    """How many areas the floors are set for: the areas the map is split into, but never more than its
+    depth suggests, so splitting a map into more, smaller areas (to finish sooner) asks no more of it."""
+    return max(1, min(areas, sized))
+
+
 def full_depth(total, areas, level=DEFAULT_LEVEL):
     """Whether the map as a whole must box most of every public definition: by the depth's
     every_definition, where when_it_fits means they fit in half the boxes the map's areas hold."""
@@ -190,12 +218,20 @@ def owned(path, own, exclude):
     return any(path == o or path.startswith(o) for o in own) and not any(path.startswith(x) for x in exclude)
 
 
-def symbols_needed(defs, level=DEFAULT_LEVEL):
+def symbols_needed(defs, level=DEFAULT_LEVEL, share=1.0):
     """The symbol boxes an area needs at a depth: its share of the area's public definitions, counting
-    at most its cap of them (standard: 65%, at most 75; deep: 65% of all; overview: none)."""
+    at most its cap of them (standard: 65%, at most 75; deep: 65% of all; overview: none). `share` is
+    floor_areas / areas: a map split into more areas than its depth suggests has its cap divided among
+    them, so the whole map's floor stays the same."""
     rule = as_level(level)
-    counted = defs if rule["cap"] is None else min(defs, rule["cap"])
+    counted = defs if rule["cap"] is None else min(defs, math.ceil(rule["cap"] * share))
     return math.ceil(rule["symbols"] * counted)
+
+
+def excerpts_per_area(level=DEFAULT_LEVEL, share=1.0):
+    """The excerpts one area's brief asks for: the depth's number, divided as the cap is (at least 2)."""
+    n = as_level(level)["excerpts"]
+    return max(2, math.ceil(n * share)) if n else 0
 
 
 def check(map_dir, checkout, level=None):
@@ -212,7 +248,9 @@ def check(map_dir, checkout, level=None):
                if p not in small}
     missing = {p: m for p, m in missing.items() if m}
     total = sum(len(v) for v in defs.values())
-    areas = code_areas(map_dir)
+    split = code_areas(map_dir)
+    areas = floor_areas(split, sized_areas(checkout, level, total))
+    share = areas / split
     ends = set()
     for e in data["edges"]:
         ends.add(e.get("from") or e.get("source"))
@@ -223,7 +261,7 @@ def check(map_dir, checkout, level=None):
         d = sum(len(v) for p, v in defs.items() if owned(p, own, exclude))
         got = sum(1 for i in symbols if owned(i[2:].split("#", 1)[0], own, exclude))
         got += sum(1 for p in small if owned(p, own, exclude) and p not in have)
-        per_area.append((name, got, symbols_needed(d, level), d))
+        per_area.append((name, got, symbols_needed(d, level, share), d))
     unlined = [n["id"] for n in data["nodes"] if n["id"].startswith("f:") and "#" in n["id"]
                and not re.search(r":\d+", (n.get("paths") or [""])[0])]
     # at overview a map may stop at files, so its file boxes count toward the connection floor too
