@@ -34,6 +34,14 @@ class Plugin(unittest.TestCase):
         for key in ("name", "description", "license", "skills"):
             self.assertEqual(codex[key], self.manifest[key], key)
 
+    def test_one_version_everywhere(self):
+        # the plugin directory reads plugin.json's version to tell a new release; a release bumps all three
+        codex = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text())
+        server = re.search(r'^VERSION = "([^"]+)"$', (ROOT / "pipeline" / "mcp_server.py").read_text(), re.M).group(1)
+        self.assertRegex(self.manifest["version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual((codex["version"], server), (self.manifest["version"],) * 2)
+        self.assertTrue(self.manifest["author"]["name"])
+
     def test_both_plugins_start_the_map_server(self):
         server = self.manifest["mcpServers"]["topo"]
         self.assertEqual(server["args"], ["-I", "${CLAUDE_PLUGIN_ROOT}/pipeline/mcp_server.py"])
