@@ -189,7 +189,9 @@ ask a finished map about the code in front of it, in Claude Code and in Codex al
 
 Ask in plain words ("what depends on the function I'm changing?") and the agent picks the tools. The
 server reads the maps in `~/topo-maps/` (and the folders listed in `$TOPO_MAPS`), never changes them,
-and says when a clone has moved on since its map was made. It needs only Python. Any other MCP client
+and says when a clone has moved on since its map was made. With several maps, it answers from the one
+whose clone holds the project you're in: the workspace your client shares with it (its MCP roots, which
+is how it knows under Codex), else the folder the client started it in. It needs only Python. Any other MCP client
 (Cursor, Gemini CLI and others) starts it with this in its MCP settings:
 
 ```json

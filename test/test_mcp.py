@@ -5,9 +5,11 @@ usage (from the repository root): python3 -I -m unittest discover -s test -p 'te
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline", "mcp_server.py")
@@ -133,6 +135,56 @@ class Server(unittest.TestCase):
         r = session([("topo_flow", {})], self.maps, cwd=self.clone)
         flows, err = answer(r[2])
         self.assertEqual(flows["map"], "shop")            # the map whose clone the client works in
+
+    def test_the_map_from_the_clients_workspace_roots(self):
+        # two maps, and a client (Codex, say) that starts the server outside both clones but shares its roots
+        other = os.path.join(self.maps, "other")
+        os.makedirs(os.path.join(other, "parts"))
+        for f in ("topo.config.json", "skeleton.json", "clones.json"):
+            Path(other, f).write_text(Path(self.map, f).read_text().replace(self.clone, os.path.join(self.t, "elsewhere")))
+        Path(other, "parts", "x.json").write_text(Path(self.map, "parts", "core.json").read_text())
+        env = dict(os.environ, TOPO_MAPS=self.maps, HOME=self.maps)
+        p = subprocess.Popen([sys.executable, "-I", SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             text=True, env=env, cwd=self.t)
+        lines = queue.Queue()
+        threading.Thread(target=lambda: [lines.put(x) for x in p.stdout], daemon=True).start()
+
+        def send(msg, reply=True):
+            p.stdin.write(json.dumps(msg) + "\n")
+            p.stdin.flush()
+            if not reply:
+                return None
+            try:
+                return json.loads(lines.get(timeout=30))
+            except queue.Empty:
+                self.fail(f"the server didn't answer {msg.get('method') or 'our answer'} in 30 seconds")
+
+        try:
+            send({"jsonrpc": "2.0", "id": 0, "method": "initialize",
+                  "params": {"protocolVersion": "2025-06-18", "capabilities": {"roots": {"listChanged": True}}}})
+            ask = send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            self.assertEqual(ask["method"], "roots/list")
+            root = Path(self.clone, "src", "my orders")   # a folder inside the shop clone, with a space in its URI
+            root.mkdir()
+            self.assertIsNone(send({"jsonrpc": "2.0", "id": ask["id"],
+                                    "result": {"roots": [{"uri": "https://example.com/not-a-folder"},
+                                                         {"uri": root.as_uri(), "name": "shop"}]}}, reply=False))
+            flows, err = answer(send({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                      "params": {"name": "topo_flow", "arguments": {}}}))
+            self.assertFalse(err, flows)
+            self.assertEqual(flows["map"], "shop")
+            # the roots change to a folder no map's clone holds: back to today's rules, which can't choose
+            ask = send({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"})
+            self.assertEqual((ask["method"], ask["id"]), ("roots/list", "topo-roots-2"))
+            send({"jsonrpc": "2.0", "id": ask["id"], "result": {"roots": [{"uri": Path(self.t).as_uri()}]}}, reply=False)
+            msg, err = answer(send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                                    "params": {"name": "topo_flow", "arguments": {}}}))
+            self.assertTrue(err)
+            self.assertIn("several maps", msg)
+        finally:
+            p.stdin.close()
+            p.wait(timeout=30)
+            p.stdout.close()
 
 
 if __name__ == "__main__":

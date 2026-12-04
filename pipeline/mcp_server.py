@@ -12,6 +12,10 @@ example), and in each folder of $TOPO_MAPS (a list separated like PATH, of maps 
 A map without topo-data.json, or with one older than its sources, is built first (build.py, with the
 page written to a temporary file, so its dist/ is left as it is).
 
+When the agent names no map and there are several, the server picks the one whose clone holds one of
+the client's workspace roots (asked for with roots/list when the client offers them, and again when
+they change), else the one whose clone holds the folder the client started it in.
+
 Every answer gives the commit the map was read at. A box describes the code at that commit, so the
 answers say so when a clone on this machine has moved on since, and agents read the cited lines before
 relying on a box.
@@ -23,6 +27,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOPO = os.path.dirname(HERE)
@@ -175,25 +181,50 @@ class ToolError(Exception):
 
 
 CACHE = {}
+# The client's workspace roots, when it offers them: None until it answers roots/list. Codex starts
+# plugin servers in the plugin's own folder, so there its roots are the only sign of the project.
+CLIENT = {"roots": None, "offers_roots": False, "asked": 0}
+OUTGOING = []   # requests to the client, written after the reply to the message being handled
+
+
+def root_paths(roots):
+    """Local folders from roots/list's answer: file: URIs only."""
+    out = []
+    for r in roots or []:
+        uri = urllib.parse.urlparse(r.get("uri") or "") if isinstance(r, dict) else None
+        if uri and uri.scheme == "file":
+            out.append(urllib.request.url2pathname(uri.path))   # it decodes %20 and the like
+    return out
+
+
+def ask_roots():
+    if CLIENT["offers_roots"]:
+        CLIENT["asked"] += 1
+        OUTGOING.append({"jsonrpc": "2.0", "id": f"topo-roots-{CLIENT['asked']}", "method": "roots/list"})
 
 
 def here_map(folders):
-    """The map whose clone holds the folder the client started this server in, if one does."""
-    cwd = os.path.realpath(os.getcwd()) + os.sep
+    """The map whose clone holds one of the client's workspace roots, else the folder the client started
+    this server in, if one does."""
+    clones = {}
     for f in folders:
         try:
             with open(os.path.join(f, "clones.json")) as fh:
-                clones = [os.path.realpath(os.path.expanduser(v)) + os.sep for v in json.load(fh).values()]
+                clones[f] = [os.path.realpath(os.path.expanduser(v)) + os.sep for v in json.load(fh).values()]
         except (OSError, ValueError):
             continue
-        if any(cwd.startswith(c) for c in clones):
-            return f
+    for place in root_paths(CLIENT["roots"]) + [os.getcwd()]:
+        place = os.path.realpath(os.path.expanduser(place)) + os.sep
+        for f, cs in clones.items():
+            if any(place.startswith(c) for c in cs):
+                return f
     return None
 
 
 def load(name=None, box=None):
     """The map called name (its folder's name, or a path to it). With no name: the map holding the box
-    asked about when only one does, else the map whose clone the client works in, else the only map."""
+    asked about when only one does, else the map whose clone holds a workspace root of the client's or
+    the folder it started the server in, else the only map."""
     folders = map_folders()
     if not name and len(folders) > 1:
         if box:
@@ -487,10 +518,18 @@ TOOLS = [
 
 def handle(msg):
     method, mid = msg.get("method"), msg.get("id")
+    if method is None:   # the client's answer to a request of ours: only roots/list asks
+        if mid == f"topo-roots-{CLIENT['asked']}":
+            CLIENT["roots"] = (msg.get("result") or {}).get("roots") or [] if "result" in msg else []
+        return None
+    if method in ("notifications/initialized", "notifications/roots/list_changed"):
+        ask_roots()
     if mid is None:
         return None   # a notification
     if method == "initialize":
-        version = (msg.get("params") or {}).get("protocolVersion") or "2025-06-18"
+        params = msg.get("params") or {}
+        CLIENT["offers_roots"] = "roots" in (params.get("capabilities") or {})
+        version = params.get("protocolVersion") or "2025-06-18"
         result = {"protocolVersion": version, "capabilities": {"tools": {}},
                   "serverInfo": {"name": "topo", "version": VERSION}, "instructions": INSTRUCTIONS}
     elif method == "ping":
@@ -527,9 +566,10 @@ def main():
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
         else:
             reply = [r for r in map(handle, msg) if r] if isinstance(msg, list) else handle(msg)
-        if reply:
-            sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+        for out in ([reply] if reply else []) + OUTGOING:
+            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+        OUTGOING.clear()
+        sys.stdout.flush()
 
 
 if __name__ == "__main__":
