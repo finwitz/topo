@@ -28,12 +28,15 @@ A map split into more areas than its depth suggests (init.py's suggestion for it
 floors of the suggested number: whether it can hold every public definition, the excerpts, and each
 area's cap divided among its areas. More, smaller areas make a map finish sooner, not deeper.
 
-Tests, docs, examples, vendored folders and generated code (by its name, a generated/ folder, or a
-"generated" or "do not edit" marker in its first lines) are left out, and so are TypeScript types. A
+Tests (test folders, Kotlin and Android test source sets such as jvmTest, and test files), docs,
+examples, vendored folders and generated code (by its name, a generated/ folder, or a "generated" or
+"do not edit" marker in its first lines) are left out, and so are TypeScript types. A
 file that defines only one or two public names (a component per file, say) counts as mapped at symbol
 level when it has its own file box. Languages read: Python (parsed, with methods),
-Go (exported names, and the exported methods of exported types), JavaScript and TypeScript (exports),
-Rust (pub items), Java, Kotlin, C#, Swift and Ruby (top-level types). Other languages are not counted.
+Go (exported names, and the exported methods of exported types), JavaScript and TypeScript (exports,
+and the public methods of exported classes), Java, Kotlin and C# (public types, and the public methods
+of public classes and interfaces, not constructors), Rust (pub items), Swift and Ruby (top-level
+types). Other languages are not counted.
 """
 import argparse
 import ast
@@ -58,6 +61,7 @@ SMALL_FILE = 2   # a file defining this many public names or fewer: its file box
 DEFAULT_LEVEL = "standard"
 SKIP_DIRS = VENDORED | {"test", "tests", "__tests__", "spec", "specs", "testdata", "fixtures", "docs", "doc",
                         "examples", "example", "migrations", "e2e"}
+TEST_DIR = re.compile(r"[a-z]Tests?$")   # Kotlin Multiplatform and Android test source sets: jvmTest, androidTest
 TEST_FILE = re.compile(r"(^test_.*\.py$|_test\.\w+$|\.(test|spec)\.\w+$|Tests?\.\w+$|_spec\.rb$)")
 # generated code is not what a map explains: by its name, its folder, or the marker in its first lines
 GENERATED_DIRS = {"generated", "__generated__"}
@@ -71,8 +75,11 @@ EXPORTS = {
     # top-level functions and types, and Type.Method for the exported methods of exported types
     ("go",): re.compile(r"^(?:func|type)\s+([A-Z]\w*)|^func\s+\(\s*\w*\s*\*?\s*([A-Z]\w*)[^)]*\)\s*([A-Z]\w*)", re.M),
     ("rs",): re.compile(r"^pub\s+(?:async\s+)?(?:fn|struct|enum|trait|type)\s+(\w+)", re.M),
-    ("java", "cs"): re.compile(
+    ("java",): re.compile(
         r"^public\s+(?:(?:static|final|abstract|sealed|partial)\s+)*(?:class|interface|enum|record|struct)\s+(\w+)", re.M),
+    # C#: indented too, since most files put their types inside a namespace { } block
+    ("cs",): re.compile(
+        r"^[ \t]*public\s+(?:(?:static|abstract|sealed|partial|readonly)\s+)*(?:class|interface|enum|record|struct)\s+(\w+)", re.M),
     ("kt", "kts"): re.compile(
         r"^(?!private|internal)(?:(?:public|data|sealed|abstract|open|enum)\s+)*(?:class|interface|object|fun)\s+(\w+)", re.M),
     ("swift",): re.compile(r"^(?:public|open)\s+(?:final\s+)?(?:class|struct|enum|protocol|func)\s+(\w+)", re.M),
@@ -95,6 +102,114 @@ def python_defs(text):
     return out
 
 
+# The public methods of exported classes, in the languages read with regular expressions: the class's
+# header, then its body's own members (what is nested deeper, such as a method's body, is blanked first).
+CLASSES = {
+    ("js", "jsx", "ts", "tsx", "mjs", "cjs"): ("ts", re.compile(
+        r"^export\s+(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)", re.M)),
+    ("java",): ("java", re.compile(
+        r"^public\s+(?:(?:static|final|abstract|sealed|non-sealed|strictfp)\s+)*(class|interface|enum|record)\s+(\w+)", re.M)),
+    ("cs",): ("cs", re.compile(
+        r"^[ \t]*public\s+(?:(?:static|abstract|sealed|partial|readonly|unsafe|new)\s+)*"
+        r"(class|interface|struct|record(?:\s+class|\s+struct)?)\s+(\w+)", re.M)),
+    ("kt", "kts"): ("kt", re.compile(
+        r"^(?!private|internal)(?:(?:public|data|sealed|abstract|open|enum|inner|value|annotation)\s+)*"
+        r"(class|interface|object)\s+(\w+)", re.M)),
+}
+MEMBER_START = r"(?:^|(?<=[{};]))[ \t]*"
+MEMBERS = {
+    # name(...) or name = (...) =>, after decorators and modifiers; # names are private
+    "ts": re.compile(MEMBER_START + r"(?:@[\w.]+(?:\([^)\n]*\))?\s*)*"
+          r"(?P<mods>(?:(?:public|private|protected|static|async|override|abstract|readonly|declare|accessor|get|set)\s+)*)"
+          r"\*?\s*(?P<name>[A-Za-z_$][\w$]*)\??\s*(?:<[^>\n]*>)?\s*"
+          r"(?:\(|=\s*(?:async\s+)?(?:\([^)\n]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=\n]*)?=>)", re.M),
+    # [modifiers] [<T>] ReturnType name[<T>](
+    "java": re.compile(MEMBER_START + r"(?:\[[^\]\n]*\]\s*)*(?:@[\w.]+(?:\([^)\n]*\))?\s+)*"
+            r"(?P<mods>(?:[a-z]+\s+)*)(?:<[^>\n]+>\s+)?"
+            r"(?:[\w.$]+(?:<[^()\n]*>)?(?:\[\])*\??|\([^)\n]*\))\s+(?P<name>\w+)\s*(?:<[^>\n]*>)?\s*\(", re.M),
+    "kt": re.compile(MEMBER_START + r"(?:@[\w.:]+(?:\([^)\n]*\))?\s+)*(?P<mods>(?:[a-z]+\s+)*)"
+          r"fun\s+(?:<[^>\n]+>\s+)?(?:[\w.<>?]+\.)?(?P<name>\w+)\s*\(", re.M),
+}
+MEMBERS["cs"] = MEMBERS["java"]
+HIDDEN = {"ts": {"private", "protected"}, "kt": {"private", "protected", "internal"},
+          "java": {"private", "protected", "internal", "delegate"}}
+HIDDEN["cs"] = HIDDEN["java"]
+NOT_METHODS = {"constructor", "if", "for", "while", "switch", "catch", "return", "new", "throw", "else", "using",
+               "lock", "foreach", "function", "super", "this"}
+# comments and string literals, blanked so that a brace or a parenthesis inside one changes nothing
+QUOTED = re.compile(r'//[^\n]*|/\*.*?\*/|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`', re.S)
+
+
+def blank(text):
+    return QUOTED.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+def class_body(code, start):
+    """(open, close) of the braces of the class whose header ends at `start`, or None when it has no body
+    (a Kotlin data class, say). The header may run over lines: inside parentheses, after a line that ends
+    in , or :, or before one that starts with {, :, extends, implements or where."""
+    depth, i = 0, start
+    while i < len(code):
+        c = code[i]
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            depth -= 1
+        elif depth <= 0:
+            if c == "{":
+                level = 0
+                for j in range(i, len(code)):
+                    level += {"{": 1, "}": -1}.get(code[j], 0)
+                    if level == 0:
+                        return i, j
+                return None
+            if c == ";":
+                return None
+            if c == "\n" and not (code[start:i].rstrip()[-1:] in (",", ":")
+                                  or re.match(r"\s*(?:[{:,]|extends\b|implements\b|where\b)", code[i:])):
+                return None
+        i += 1
+    return None
+
+
+def own_members(body):
+    """A class body with what is nested in it blanked: its braces stay, so members still start after one."""
+    out, level = [], 0
+    for c in body:
+        if c == "}":
+            level -= 1
+        out.append(c if level == 0 or c in "\n{}" else " ")
+        if c == "{":
+            level += 1
+    return "".join(out)
+
+
+def class_methods(ext, text):
+    """{Class: [Class.method, ...]} for the exported classes of a TypeScript, JavaScript, Java, C# or
+    Kotlin file: the public methods each declares itself (not constructors, not inherited ones)."""
+    lang, header = next((v for exts, v in CLASSES.items() if ext in exts), (None, None))
+    if not lang:
+        return {}
+    code, out = blank(text), {}
+    for m in header.finditer(code):
+        kind, cls = (None, m.group(1)) if lang == "ts" else m.groups()
+        span = class_body(code, m.end())
+        if not span:
+            continue
+        interface = kind == "interface"   # its members are public unless they say otherwise
+        names = []
+        for mm in MEMBERS[lang].finditer(own_members(code[span[0] + 1:span[1]])):
+            mods, name = set(mm.group("mods").split()), mm.group("name")
+            if name == cls or name in NOT_METHODS or name.startswith("_") or mods & HIDDEN[lang]:
+                continue
+            if lang in ("java", "cs") and "public" not in mods and not interface:
+                continue
+            names.append(f"{cls}.{name}")
+        if names:
+            out[cls] = list(dict.fromkeys(names))
+    return out
+
+
 def regex_defs(rx, text):
     out = []
     for m in rx.finditer(text):
@@ -108,7 +223,8 @@ def public_defs(checkout):
     is "Class.method"."""
     out = {}
     for d, dirs, fs in os.walk(checkout):
-        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in SKIP_DIRS | GENERATED_DIRS)
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in SKIP_DIRS | GENERATED_DIRS
+                         and not TEST_DIR.search(x))
         for f in sorted(fs):
             ext = f.rsplit(".", 1)[-1].lower() if "." in f else ""
             if TEST_FILE.search(f) or GENERATED_FILE.search(f):
@@ -120,7 +236,12 @@ def public_defs(checkout):
                 text = fh.read()
             if GENERATED_MARK.search(text[:1500]):
                 continue
-            names = list(dict.fromkeys(python_defs(text) if ext == "py" else regex_defs(rx, text)))
+            if ext == "py":
+                names = python_defs(text)
+            else:
+                names, methods = regex_defs(rx, text), class_methods(ext, text)
+                names = [x for n in names for x in [n] + methods.pop(n, [])] + [x for v in methods.values() for x in v]
+            names = list(dict.fromkeys(names))
             if names:
                 out[os.path.relpath(os.path.join(d, f), checkout).replace(os.sep, "/")] = names
     return out
