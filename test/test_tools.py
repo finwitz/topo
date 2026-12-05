@@ -150,6 +150,21 @@ class Tools(unittest.TestCase):
             "srv/routes_test.go",
             'package main\nfunc TestX() { http.HandleFunc("/ignored", nil) }\n',
         )
+        # Go 1.22 patterns through Handle; a Handle with no method on a folder mounts another handler
+        self.repo.write(
+            "srv/servemux.go",
+            'package main\nfunc routes(mux *http.ServeMux) {\n'
+            '\tmux.Handle("GET /reader/token", auth(token))\n'
+            '\tmux.Handle("/v1/", api.NewHandler())\n'
+            '\tmux.HandleFunc("GET /{$}", home)\n'
+            '\tmux.HandleFunc("GET /files/{path...}", files)\n'
+            '}\n',
+        )
+        # a Go test-helper package serves fixtures, not the product
+        self.repo.write(
+            "srv/servertest/fixture.go",
+            'package servertest\nfunc New() { mux.HandleFunc("GET /feed.xml", feed) }\n',
+        )
         out = os.path.join(self.t, "go-routes.json")
         r = tool("routes.py", self.repo.root, "srv", "--out", out)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -168,6 +183,11 @@ class Tools(unittest.TestCase):
         self.assertFalse(any(p == "/ignored" for _, p, _ in rows))
         self.assertFalse(any(p == "/vendored" for _, p, _ in rows))
         self.assertFalse(any(loc.startswith("srv/client.go:") for _, _, loc in rows))
+        self.assertIn(["GET", "/reader/token", "srv/servemux.go:3"], rows)
+        self.assertFalse(any(loc == "srv/servemux.go:4" for _, _, loc in rows))
+        self.assertIn(["GET", "/", "srv/servemux.go:5"], rows)
+        self.assertIn(["GET", "/files/{path}", "srv/servemux.go:6"], rows)
+        self.assertFalse(any(loc.startswith("srv/servertest/") for _, _, loc in rows))
 
     def test_brief_catches_double_ownership(self):
         areas = {"map": self.map, "checkout": self.repo.root, "out": os.path.join(self.t, "briefs"),
