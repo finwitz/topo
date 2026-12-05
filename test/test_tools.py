@@ -716,6 +716,36 @@ class UnityScenes(unittest.TestCase):
             self.assertIn("- 3 prefabs in `Assets/Rocks/` (RockA, RockB, RockC): `Assets/Scripts/Coin.cs`", text)
             self.assertIn("- `Assets/Big/Boulder.prefab`: `Assets/Scripts/Coin.cs`", text)
 
+    def test_a_scene_names_its_prefabs_by_folder_and_counts_scenery(self):
+        sys.path.insert(0, PIPE)
+        import unity
+        meta = lambda g: f"fileFormatVersion: 2\nguid: {g}\nMonoImporter:\n"
+        place = lambda *gs: "".join(f"--- !u!1001 &{60 + i}\nPrefabInstance:\n  m_SourcePrefab: {{fileID: 100100000, guid: {g}, type: 3}}\n"
+                                    for i, g in enumerate(gs))
+        holds = "--- !u!114 &50\nMonoBehaviour:\n  m_GameObject: {fileID: 0}\n  m_Script: {fileID: 11500000, guid: " + self.COIN + ", type: 3}\n"
+        gate1, gate2, rock1, rock2, hut = ("a" * 32, "b" * 32, "c" * 32, "d" * 32, "e" * 32)
+        with tempfile.TemporaryDirectory() as t:
+            files = {"ProjectSettings/ProjectVersion.txt": "m_EditorVersion: 2022.3.1f1\n",
+                     "Assets/Scripts/Coin.cs.meta": meta(self.COIN),
+                     "Assets/Gates/Gate1.prefab": "%YAML 1.1\n" + holds, "Assets/Gates/Gate1.prefab.meta": meta(gate1),
+                     "Assets/Gates/Gate2.prefab": "%YAML 1.1\n" + holds, "Assets/Gates/Gate2.prefab.meta": meta(gate2),
+                     # rocks hold no script; a hut holds none either, but places a gate, which does
+                     "Assets/Nature/Rock1.prefab": "%YAML 1.1\n", "Assets/Nature/Rock1.prefab.meta": meta(rock1),
+                     "Assets/Nature/Rock2.prefab": "%YAML 1.1\n" + place(rock1), "Assets/Nature/Rock2.prefab.meta": meta(rock2),
+                     "Assets/Hut.prefab": "%YAML 1.1\n" + place(gate1), "Assets/Hut.prefab.meta": meta(hut),
+                     "Assets/Scenes/Town.unity": "%YAML 1.1\n" + place(gate1, gate2, rock1, rock2, hut)}
+            for p_, body in files.items():
+                Path(t, p_).parent.mkdir(parents=True, exist_ok=True)
+                Path(t, p_).write_text(body, encoding="utf-8")
+            text = unity.markdown(t)
+            # two scripted prefabs of one folder share their folder, one alone keeps its path, scenery is counted
+            self.assertIn("- `Assets/Scenes/Town.unity`: no scripts. Places `Assets/Hut.prefab`; Gate1, Gate2 from "
+                          "`Assets/Gates/`; 2 more prefabs with no scripts", text)
+            # a prefab with no scripts in it or in what it places isn't listed; the hut, placing a gate, is
+            self.assertIn("- `Assets/Hut.prefab`: no scripts. Places `Assets/Gates/Gate1.prefab`", text)
+            self.assertNotIn("Rock", text)
+            self.assertIn("## Prefabs (3)", text)
+
 
 class Skim(unittest.TestCase):
     """skim.py on TypeScript: doc comments, documented exports and relative imports, into a slice that

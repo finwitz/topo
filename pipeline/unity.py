@@ -17,7 +17,9 @@ and every scene, prefab or asset names the GUIDs of the scripts it holds:
 init.py writes the list next to ORIENT.md as unity.md when a checkout holds a Unity project, and
 brief.py gives each agent the part for the files it owns.
 Many ScriptableObject assets of one script, or prefabs in one folder holding the same scripts, share a
-line, so a large project's list stays short enough for a brief.
+line, and the prefabs a scene places are named by folder, so a large project's list stays short enough for
+a brief. A prefab with no scripts, in it or in the prefabs it places, is scenery: it isn't listed, and a
+scene only counts it.
 """
 import argparse
 import functools
@@ -65,7 +67,7 @@ def swapped(guid):
 
 @functools.lru_cache(maxsize=None)
 def read(root, project):
-    """{"scripts": {guid: path}, "prefabs": {guid: path}, "assets": {path: {...}}} for one project; paths are
+    """{"scripts": {guid: path}, "prefabs": {guid: path}, "assets": {path: {...}}, "live": live(assets)} for one project; paths are
     relative to the checkout. Each asset: {"format": "text" | "binary", "scripts": [paths], "prefabs": [paths],
     "objects": {script path: [GameObject names]} (text only)}."""
     base = os.path.join(root, project, "Assets")
@@ -93,7 +95,19 @@ def read(root, project):
                      "prefabs": sorted(p for g, p in prefabs.items() if swapped(g) in data and p != path)}
         if entry["scripts"] or entry["prefabs"]:
             assets[path] = entry
-    return {"scripts": scripts, "prefabs": prefabs, "assets": assets}
+    return {"scripts": scripts, "prefabs": prefabs, "assets": assets, "live": live(assets)}
+
+
+def live(assets):
+    """The files that hold a script, or place a prefab that does (at any depth). The rest, rocks, trees and
+    houses, are scenery to whoever reads the code."""
+    out = {p for p, a in assets.items() if a["scripts"]}
+    grew = True
+    while grew:
+        more = {p for p, a in assets.items() if p not in out and any(x in out for x in a["prefabs"])}
+        out |= more
+        grew = bool(more)
+    return out
 
 
 def text_asset(text, scripts, prefabs):
@@ -120,7 +134,7 @@ def text_asset(text, scripts, prefabs):
 GROUP = 3   # this many assets of one script, or prefabs in one folder with the same scripts, share a line
 
 
-def entry(p, a, project, ext):
+def entry(p, a, project, ext, live=None):
     parts = []
     for s in a["scripts"]:
         on = a.get("objects", {}).get(s)
@@ -128,9 +142,35 @@ def entry(p, a, project, ext):
     line = f"- `{short(p, project)}`" + (" (binary)" if a["format"] == "binary" else "") + ": " + ("; ".join(parts) or "no scripts")
     if a["prefabs"]:
         # a text scene's PrefabInstance places the prefab; a binary file or an asset only names it
+        # a prefab with no scripts, in it or in a prefab it places, is scenery: counted, not named
         verb = "Places" if a["format"] == "text" and ext != ".asset" else "Refers to"
-        line += f". {verb} " + ", ".join(f"`{short(x, project)}`" for x in a["prefabs"][:12]) + (f" and {len(a['prefabs']) - 12} more" if len(a["prefabs"]) > 12 else "")
+        named = [x for x in a["prefabs"] if live is None or x in live]
+        bare = len(a["prefabs"]) - len(named)
+        line += f". {verb} " + "; ".join(([by_folder([short(x, project) for x in named])] if named else []) +
+                                         ([f"{bare}{' more' if named else ''} prefab{'s' if bare != 1 else ''} with no scripts"] if bare else []))
     return line
+
+
+FOLDERS, NAMES = 8, 8   # a scene's placed prefabs: this many folders, and names in each, before "and N more"
+
+
+def by_folder(paths):
+    """Prefab paths by folder: "A, B, C from `x/y/`" for a folder with two or more, the whole path for one.
+    A scene places many prefabs from a few folders, and full paths would repeat each folder for every prefab."""
+    folders = {}
+    for p in paths:
+        folders.setdefault(os.path.dirname(p), []).append(os.path.splitext(os.path.basename(p))[0])
+    parts = []
+    for d, names in sorted(folders.items())[:FOLDERS]:
+        if len(names) == 1:
+            parts.append(f"`{d + '/' if d else ''}{names[0]}.prefab`")
+        else:
+            shown = ", ".join(names[:NAMES]) + (f" and {len(names) - NAMES} more" if len(names) > NAMES else "")
+            parts.append(f"{shown} from `{d}/`")
+    if len(folders) > FOLDERS:
+        rest = sum(len(v) for _, v in sorted(folders.items())[FOLDERS:])
+        parts.append(f"{rest} more in {len(folders) - FOLDERS} other folders")
+    return "; ".join(parts)
 
 
 def grouped(paths, a, project, ext):
@@ -165,7 +205,8 @@ def markdown(root, wanted=None, heading="#"):
                  + (f" {len(binary)} of these files are binary-serialized: only the scripts and prefabs they name are "
                     "listed, and their field values can't be read." if binary else "") + "\n")
         for kind, ext in (("Scenes", ".unity"), ("Prefabs", ".prefab"), ("ScriptableObject assets", ".asset")):
-            group = [(p, a) for p, a in sorted(assets.items()) if p.endswith(ext)]
+            # a prefab or asset with no scripts, in it or in what it places, says nothing about the code; a scene always does
+            group = [(p, a) for p, a in sorted(assets.items()) if p.endswith(ext) and (ext == ".unity" or p in info["live"])]
             if not group:
                 continue
             L.append(f"{heading}# {kind} ({len(group)})\n")
@@ -180,7 +221,7 @@ def markdown(root, wanted=None, heading="#"):
             for p, a in group:
                 k = key(p, a)
                 if len(members[k]) < GROUP:
-                    L.append(entry(p, a, project, ext))
+                    L.append(entry(p, a, project, ext, info["live"]))
                 elif k not in done:
                     done.add(k)
                     L.append(grouped(members[k], a, project, ext))
