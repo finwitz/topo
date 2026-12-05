@@ -247,7 +247,8 @@ is how it knows under Codex), else the folder the client started it in. It needs
    `pipeline/checkout.py` after that).
 2. **Draw the skeleton**: one box per application, its subsystems and the outside services.
 3. **Split the code into areas** and write one brief per mapping agent (`pipeline/brief.py`), which
-   catches files owned twice. In a Unity project, `pipeline/unity.py` lists which scripts each scene,
+   catches files owned twice. A route declared in two areas' files (a root router that forwards to a
+   handler elsewhere) is boxed by the first area only; the other's brief says to reference its id. In a Unity project, `pipeline/unity.py` lists which scripts each scene,
    prefab and ScriptableObject asset holds (`init.py` writes it to `unity.md`), and each brief carries
    the part for its own files; many assets of one script, or prefabs in one folder holding the same
    scripts, share a line. A scene names the prefabs it places by folder and only counts scenery, the
@@ -255,7 +256,8 @@ is how it knows under Codex), else the folder the client started it in. It needs
    Binary-serialized projects give the scripts but not their field values.
 4. **Map in parallel**: one agent per area writes a slice of the map in the format
    [`pipeline/SCHEMA.md`](pipeline/SCHEMA.md) defines, and validates it against the code
-   (`pipeline/validate.py --repo`). An agent that stops partway (a usage limit) is resumed rather than
+   (`pipeline/validate.py --repo`). Each agent writes its findings to a file in the map's `work/` folder
+   as it finds them, so a long run keeps the early ones. An agent that stops partway (a usage limit) is resumed rather than
    started again, since a new one reads its whole area again.
 5. **Merge and check**: `finish.py` copies the slices into the map, names every area whose slice is
    missing, cut off or empty, and runs every check in one step:

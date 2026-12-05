@@ -209,6 +209,30 @@ class Tools(unittest.TestCase):
         self.assertEqual(help_.returncode, 0)
         self.assertIn('"areas"', help_.stdout)
 
+    def test_brief_gives_a_route_declared_in_two_areas_to_one(self):
+        # a root router declares a route and forwards it to a handler in another area (Miniflux's
+        # POST /accounts/ClientLogin): both agents boxed it, and the merge failed on a duplicate id
+        routes = os.path.join(self.t, "routes.json")
+        Path(routes).write_text(json.dumps([["POST", "/login", "src/a.py:3"], ["GET", "/a", "src/a.py:5"],
+                                            ["POST", "/login", "src/b.py:1"], ["GET", "/b", "src/b.py:1"]]),
+                                encoding="utf-8")
+        areas = {"map": self.map, "checkout": self.repo.root, "out": os.path.join(self.t, "briefs"),
+                 "slices": os.path.join(self.t, "slices"), "routes": {"web": routes}, "areas": {
+                     "root": {"app": "src/", "service": "web", "own": ["src/a.py"]},
+                     "api": {"app": "src/", "service": "web", "own": ["src/b.py"]}}}
+        path = os.path.join(self.t, "areas.json")
+        Path(path).write_text(json.dumps(areas), encoding="utf-8")
+        r = tool("brief.py", path)
+        self.assertIn("ROUTE IN TWO AREAS POST /login: root boxes it, api references it (src/b.py:1)", r.stdout)
+        root = Path(self.t, "briefs", "root.md").read_text(encoding="utf-8")
+        api = Path(self.t, "briefs", "api.md").read_text(encoding="utf-8")
+        self.assertIn("## Routes in your files (2)\n  POST /login   src/a.py:3", root)
+        self.assertIn("## Routes in your files (1)\n  GET /b   src/b.py:1", api)
+        self.assertIn("boxed by another area: reference these ids, don't box them again\n  POST /login   (area root)", api)
+        self.assertNotIn("boxed by another area", root)
+        # findings go to a file as they are found, so a long run that loses its early context keeps them
+        self.assertIn(f"{self.map}/work/api/findings.md", api)
+
 
 
 class DepthCheck(unittest.TestCase):

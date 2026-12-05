@@ -97,7 +97,18 @@ def collapse(owned, every):
 
 
 def code_brief(name, a, cfg, owned, others, routes):
-    mine = [r for r in routes.get(a.get("service"), []) if r[2].split(":")[0] in owned]
+    declared = [r for r in routes.get(a.get("service"), []) if r[2].split(":")[0] in owned]
+    # a route declared in two areas' files (a root router forwarding to a handler) gets one box, in the area
+    # main() names in cfg["_route_owner"]; the other areas reference its id
+    boxer = cfg.get("_route_owner", {})
+    mine, seen_here, elsewhere = [], set(), {}
+    for m, p, loc in declared:
+        who = boxer.get((a.get("service"), m, p), name)
+        if who != name:
+            elsewhere.setdefault((m, p), who)
+        elif (m, p) not in seen_here:
+            seen_here.add((m, p))
+            mine.append((m, p, loc))
     every = cfg["_every"]
     defs = {p: n for p, n in cfg["_defs"].items() if p in owned}
     count = sum(len(n) for n in defs.values())
@@ -166,16 +177,20 @@ Other areas own (reference by predictable id, never create nodes for them):
 
 {RULES}- Other agents map the other areas at the same time: keep any helper script or scratch file of yours in
   {cfg['map']}/work/{name}/, never in a folder you share with them.
+- Write each finding to {cfg['map']}/work/{name}/findings.md as soon as you find it (path:line and one
+  sentence): a long run can lose what you noted early on, and the file keeps it.
 - Before finishing, re-open the files behind your 10 most important nodes and check every claim.
 - Validate until OK: python3 -I {TOPO}/pipeline/validate.py {cfg['map']} {cfg['slices']}/{name}*.json --repo {cfg['checkout']}
 
 ## Final reply (at most 250 words; no JSON)
 Counts, part files, cross-area and cross-application references, outside services missing from the skeleton,
 names written, anything unsure, and FINDINGS (defects, doc-versus-code mismatches, dead code, committed
-secrets) with path:line, saying which you verified by re-reading the code.
+secrets) with path:line, all of them from your findings.md, saying which you verified by re-reading the code.
 
 ## Routes in your files ({len(mine)})
-""" + "\n".join(f"  {m} {p}   {loc}" for m, p, loc in mine) + "\n" + unity_part(cfg, owned)
+""" + "\n".join(f"  {m} {p}   {loc}" for m, p, loc in mine) + "\n" + (
+        f"\nAlso declared in your files, boxed by another area: reference these ids, don't box them again\n"
+        + "\n".join(f"  {m} {p}   (area {who})" for (m, p), who in sorted(elsewhere.items())) + "\n" if elsewhere else "") + unity_part(cfg, owned)
 
 
 def unity_part(cfg, owned):
@@ -270,6 +285,14 @@ def main():
                 print(f"OWNED TWICE {f}: {seen[f]} and {n}")
                 problems += 1
             seen[f] = n
+    route_owner = {}
+    for n, a in code.items():
+        for m, p, loc in routes.get(a.get("service"), []):
+            if loc.split(":")[0] in set(owned[n]):
+                who = route_owner.setdefault((a.get("service"), m, p), n)
+                if who != n:
+                    print(f"ROUTE IN TWO AREAS {m} {p}: {who} boxes it, {n} references it ({loc})")
+    cfg["_route_owner"] = route_owner
     sizes = {n: sum(lines(os.path.join(cfg["checkout"], f)) for f in fs) for n, fs in owned.items()}
     for n, size in sorted(large_areas(sizes).items(), key=lambda kv: -kv[1]):
         print(f"LARGE AREA {n}: {size:,} lines, {size / median(sizes.values()):.0f} times the median area. The map "
