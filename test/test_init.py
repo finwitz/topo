@@ -215,6 +215,21 @@ class InitTest(unittest.TestCase):
         self.assertEqual((rp["url"], rp["host"]), ("https://gitlab.com/acme-co/platform/api", "gitlab"))
         self.assertEqual(self.load(out, "skeleton.json")["nodes"][0]["repo"], "acme-co/platform/api")
 
+    def test_a_unity_project_gets_its_scenes_listed(self):
+        game = os.path.join(self.tmp, "game")
+        repo(game, {
+            "ProjectSettings/ProjectVersion.txt": "m_EditorVersion: 6000.0.1f1\n",
+            "Assets/Scripts/Player.cs": "using UnityEngine;\npublic class Player : MonoBehaviour {\n    void Update() {}\n}\n",
+            "Assets/Scripts/Player.cs.meta": "fileFormatVersion: 2\nguid: " + "a" * 32 + "\n",
+            "Assets/Scenes/Main.unity": "%YAML 1.1\n--- !u!1 &1\nGameObject:\n  m_Name: Hero\n--- !u!114 &2\nMonoBehaviour:\n"
+                                        "  m_GameObject: {fileID: 1}\n  m_Script: {fileID: 11500000, guid: " + "a" * 32 + ", type: 3}\n",
+        })
+        out = os.path.join(self.tmp, "map")
+        r = tool("init.py", game, "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("- `Assets/Scenes/Main.unity`: `Assets/Scripts/Player.cs` on Hero", Path(out, "unity.md").read_text(encoding="utf-8"))
+        self.assertIn("`unity.md` lists which scripts each scene", Path(out, "ORIENT.md").read_text(encoding="utf-8"))
+
     def test_not_a_repository(self):
         os.makedirs(os.path.join(self.tmp, "plain"))
         r = tool("init.py", os.path.join(self.tmp, "plain"), "--out", os.path.join(self.tmp, "map"))

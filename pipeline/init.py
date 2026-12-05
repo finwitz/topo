@@ -15,6 +15,7 @@ folder (default ~/topo-maps/<name>, outside this repository) gets:
                     folder mapping agents read and `validate.py --repo` checks against
   ORIENT.md         per repository: languages, the largest folders, manifests, entry points and docs,
                     and how many mapping agents its size suggests
+  unity.md          in a Unity project, which scripts each scene, prefab and ScriptableObject asset holds
 
 Only committed files are mapped, and nothing in a clone is changed: a clone with uncommitted changes
 gets a warning. It stops if DIR already holds a map (refresh that one with the refresh skill).
@@ -319,7 +320,15 @@ def main():
     total = sum(s["code"] for s in surveys)
     import depthcheck   # imported here: it reads this module's VENDORED
     defs = sum(len(v) for v in depthcheck.public_defs(checkout).values())
-    open(os.path.join(out, "ORIENT.md"), "w", encoding="utf-8").write(orient(repos, surveys, total, level, defs))
+    text = orient(repos, surveys, total, level, defs)
+    import unity
+    scenes = unity.markdown(checkout)
+    if scenes:   # a Unity project: what runs is decided by its scenes and prefabs, which aren't code
+        open(os.path.join(out, "unity.md"), "w", encoding="utf-8").write(scenes)
+        text += ("## Unity\n\n`unity.md` lists which scripts each scene, prefab and ScriptableObject asset holds; "
+                 "brief.py gives each agent the part for its files. Unity calls methods such as `Update` by name: "
+                 "draw them as calls from the engine's outside box.\n")
+    open(os.path.join(out, "ORIENT.md"), "w", encoding="utf-8").write(text)
 
     for r, s in zip(repos, surveys):
         print(f"  {r['key']:24} {r['commit'][:12]}  {s['code']:,} code files" + (f"  {r['url'][8:]}" if r["url"] else ""))

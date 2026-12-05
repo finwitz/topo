@@ -1,0 +1,175 @@
+"""List which scripts each Unity scene, prefab and ScriptableObject asset holds.
+
+usage: python3 -I pipeline/unity.py CHECKOUT [--out FILE.md]
+
+In a Unity project, scenes and prefabs decide what runs: a script does nothing until a scene or a
+prefab holds it, and a ScriptableObject asset is an instance of one script. Those files aren't code,
+so a mapping agent would otherwise grep them by hand. Every script has a GUID in its .cs.meta file,
+and every scene, prefab or asset names the GUIDs of the scripts it holds:
+
+- text-serialized projects (Unity's default) are YAML: each MonoBehaviour names its script
+  (m_Script) and its GameObject (m_GameObject), and a scene names the prefabs it places
+  (m_SourcePrefab). This lists the GameObjects that hold each script and the prefabs a scene places.
+  Paths are relative to the checkout.
+- binary-serialized projects ("Force Binary"): only the GUIDs can be found, as bytes, so this lists
+  the scripts and prefabs each file names, and field values can't be read.
+
+init.py writes the list next to ORIENT.md as unity.md when a checkout holds a Unity project, and
+brief.py gives each agent the part for the files it owns.
+"""
+import argparse
+import functools
+import os
+import re
+import sys
+
+ASSETS = (".unity", ".prefab", ".asset")
+GUID = re.compile(r"^guid: ([0-9a-f]{32})", re.M)
+DOC = re.compile(r"^--- !u!(\d+) &(-?\d+)", re.M)
+FIELD = lambda name: re.compile(r"^  " + name + r": \{fileID: (-?\d+)(?:, guid: ([0-9a-f]{32}))?", re.M)
+M_SCRIPT, M_GAMEOBJECT, M_SOURCE = FIELD("m_Script"), FIELD("m_GameObject"), FIELD("m_SourcePrefab")
+M_NAME = re.compile(r"^  m_Name: (.*)$", re.M)
+
+
+def projects(root, depth=3):
+    """The Unity projects in a checkout: folders (relative, "" for the root) holding Assets/ and
+    ProjectSettings/ProjectVersion.txt."""
+    out = []
+    for d, dirs, _ in os.walk(root):
+        rel = os.path.relpath(d, root)
+        level = 0 if rel == "." else rel.count(os.sep) + 1
+        if os.path.isdir(os.path.join(d, "Assets")) and os.path.isfile(os.path.join(d, "ProjectSettings", "ProjectVersion.txt")):
+            out.append("" if rel == "." else rel.replace(os.sep, "/") + "/")
+            dirs[:] = []
+            continue
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x != "node_modules") if level < depth else []
+    return out
+
+
+def version(root, project):
+    try:
+        with open(os.path.join(root, project, "ProjectSettings", "ProjectVersion.txt"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    m = re.search(r"m_EditorVersion: (\S+)", text)
+    return m.group(1) if m else None
+
+
+def swapped(guid):
+    """How a binary-serialized file stores a GUID: the two hex digits of every byte swapped."""
+    return bytes.fromhex("".join(guid[i + 1] + guid[i] for i in range(0, 32, 2)))
+
+
+@functools.lru_cache(maxsize=None)
+def read(root, project):
+    """{"scripts": {guid: path}, "prefabs": {guid: path}, "assets": {path: {...}}} for one project; paths are
+    relative to the checkout. Each asset: {"format": "text" | "binary", "scripts": [paths], "prefabs": [paths],
+    "objects": {script path: [GameObject names]} (text only)}."""
+    base = os.path.join(root, project, "Assets")
+    scripts, prefabs, files = {}, {}, []
+    for d, dirs, fs in os.walk(base):
+        dirs[:] = sorted(x for x in dirs if not x.startswith("."))
+        for f in sorted(fs):
+            path = os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/")
+            if f.endswith(".cs.meta") or f.endswith(".prefab.meta"):
+                with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
+                    m = GUID.search(fh.read())
+                if m:
+                    (scripts if f.endswith(".cs.meta") else prefabs)[m.group(1)] = path[:-5]
+            elif f.endswith(ASSETS):
+                files.append(path)
+    assets = {}
+    for path in files:
+        with open(os.path.join(root, path), "rb") as fh:
+            data = fh.read()
+        if data.startswith(b"%YAML"):
+            entry = text_asset(data.decode("utf-8", errors="replace"), scripts, prefabs)
+        else:
+            entry = {"format": "binary",
+                     "scripts": sorted(p for g, p in scripts.items() if swapped(g) in data),
+                     "prefabs": sorted(p for g, p in prefabs.items() if swapped(g) in data and p != path)}
+        if entry["scripts"] or entry["prefabs"]:
+            assets[path] = entry
+    return {"scripts": scripts, "prefabs": prefabs, "assets": assets}
+
+
+def text_asset(text, scripts, prefabs):
+    names, holders, placed = {}, {}, set()
+    starts = list(DOC.finditer(text))
+    for i, m in enumerate(starts):
+        body = text[m.end(): starts[i + 1].start() if i + 1 < len(starts) else len(text)]
+        if m.group(1) == "1":                       # GameObject
+            n = M_NAME.search(body)
+            if n:
+                names[m.group(2)] = n.group(1).strip()
+        elif m.group(1) == "114":                   # MonoBehaviour: a script on a GameObject, or a ScriptableObject
+            s, g = M_SCRIPT.search(body), M_GAMEOBJECT.search(body)
+            if s and s.group(2) in scripts:
+                holders.setdefault(scripts[s.group(2)], []).append(g.group(1) if g else "0")
+        for p in M_SOURCE.finditer(body):           # a prefab placed in a scene (PrefabInstance) or nested
+            if p.group(2) in prefabs:
+                placed.add(prefabs[p.group(2)])
+    objects = {s: sorted({names[x] for x in ids if x in names}) for s, ids in holders.items()}
+    return {"format": "text", "scripts": sorted(holders), "prefabs": sorted(placed),
+            "objects": {s: v for s, v in sorted(objects.items()) if v}}
+
+
+def short(path, project):
+    return path[len(project):] if path.startswith(project) else path
+
+
+def markdown(root, wanted=None, heading="#"):
+    """The list for every Unity project in a checkout, as Markdown; wanted, a set of paths, keeps only those
+    assets. Empty when there is no Unity project (or nothing wanted in one)."""
+    L = []
+    for project in projects(root):
+        info = read(root, project)
+        assets = {p: a for p, a in info["assets"].items() if wanted is None or p in wanted}
+        if not assets:
+            continue
+        binary = [p for p, a in assets.items() if a["format"] == "binary"]
+        v = version(root, project)
+        L.append(f"{heading} Unity project `{project or './'}`" + (f" (Unity {v})" if v else "") + "\n")
+        L.append("Which scripts each scene, prefab and ScriptableObject asset holds, matched by the GUID in each "
+                 "script's `.cs.meta`. A MonoBehaviour that no scene or prefab holds, and no code adds with "
+                 "AddComponent, never runs."
+                 + (f" {len(binary)} of these files are binary-serialized: only the scripts and prefabs they name are "
+                    "listed, and their field values can't be read." if binary else "") + "\n")
+        for kind, ext in (("Scenes", ".unity"), ("Prefabs", ".prefab"), ("ScriptableObject assets", ".asset")):
+            group = [(p, a) for p, a in sorted(assets.items()) if p.endswith(ext)]
+            if not group:
+                continue
+            L.append(f"{heading}# {kind} ({len(group)})\n")
+            for p, a in group:
+                parts = []
+                for s in a["scripts"]:
+                    on = a.get("objects", {}).get(s)
+                    parts.append(f"`{short(s, project)}`" + (f" on {', '.join(on[:6])}" + (" and more" if len(on) > 6 else "") if on else ""))
+                line = f"- `{short(p, project)}`" + (" (binary)" if a["format"] == "binary" else "") + ": " + ("; ".join(parts) or "no scripts")
+                if a["prefabs"]:
+                    # a text scene's PrefabInstance places the prefab; a binary file or an asset only names it
+                    verb = "Places" if a["format"] == "text" and ext != ".asset" else "Refers to"
+                    line += f". {verb} " + ", ".join(f"`{short(x, project)}`" for x in a["prefabs"][:12]) + (f" and {len(a['prefabs']) - 12} more" if len(a["prefabs"]) > 12 else "")
+                L.append(line)
+            L.append("")
+    return "\n".join(L)
+
+
+def main():
+    ap = argparse.ArgumentParser(usage=__doc__)
+    ap.add_argument("checkout")
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    text = markdown(a.checkout)
+    if not text:
+        sys.exit("unity: no Unity project (Assets/ and ProjectSettings/ProjectVersion.txt) in " + a.checkout)
+    if a.out:
+        open(a.out, "w", encoding="utf-8").write(text)
+        print(f"wrote {a.out}")
+    else:
+        print(text)
+
+
+if __name__ == "__main__":
+    main()

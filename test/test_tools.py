@@ -553,6 +553,65 @@ class Contracts(unittest.TestCase):
         self.assertIn("bases", r.stderr)
 
 
+class UnityScenes(unittest.TestCase):
+    """unity.py: which scripts each scene, prefab and ScriptableObject asset holds, from text and binary files."""
+    COIN, PLAYER, SETTINGS, COIN_PREFAB = "1" * 32, "2" * 31 + "a", "3" * 32, "4" * 32
+
+    def test_text_and_binary_files(self):
+        sys.path.insert(0, PIPE)
+        import brief
+        import unity
+        meta = lambda g: f"fileFormatVersion: 2\nguid: {g}\nMonoImporter:\n"
+        script = lambda g: "--- !u!114 &50\nMonoBehaviour:\n  m_GameObject: {fileID: 0}\n  m_Script: {fileID: 11500000, guid: " + g + ", type: 3}\n"
+        with tempfile.TemporaryDirectory() as t:
+            files = {
+                "game/ProjectSettings/ProjectVersion.txt": "m_EditorVersion: 6000.0.1f1\n",
+                "game/Assets/Scripts/Coin.cs": "public class Coin {}\n", "game/Assets/Scripts/Coin.cs.meta": meta(self.COIN),
+                "game/Assets/Scripts/Player.cs": "public class Player {}\n", "game/Assets/Scripts/Player.cs.meta": meta(self.PLAYER),
+                "game/Assets/Scripts/Settings.cs": "public class Settings {}\n", "game/Assets/Scripts/Settings.cs.meta": meta(self.SETTINGS),
+                "game/Assets/Prefabs/Coin.prefab.meta": meta(self.COIN_PREFAB),
+                "game/Assets/Prefabs/Coin.prefab": "%YAML 1.1\n--- !u!1 &10\nGameObject:\n  m_Name: Coin\n"
+                    "--- !u!114 &11\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Script: {fileID: 11500000, guid: " + self.COIN + ", type: 3}\n",
+                # a text scene: a GameObject holding Player, and the coin prefab placed twice
+                "game/Assets/Scenes/Main.unity": "%YAML 1.1\n--- !u!1 &20\nGameObject:\n  m_Name: Hero\n"
+                    "--- !u!114 &21\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Script: {fileID: 11500000, guid: " + self.PLAYER + ", type: 3}\n"
+                    "--- !u!1001 &30\nPrefabInstance:\n  m_SourcePrefab: {fileID: 100100000, guid: " + self.COIN_PREFAB + ", type: 3}\n"
+                    "--- !u!1001 &31\nPrefabInstance:\n  m_SourcePrefab: {fileID: 100100000, guid: " + self.COIN_PREFAB + ", type: 3}\n",
+                # a ScriptableObject asset: a MonoBehaviour with no GameObject
+                "game/Assets/Settings.asset": "%YAML 1.1\n" + script(self.SETTINGS),
+                "game/Assets/Scripts/Unused.cs.meta": meta("5" * 32),
+            }
+            for p_, body in files.items():
+                Path(t, p_).parent.mkdir(parents=True, exist_ok=True)
+                Path(t, p_).write_text(body, encoding="utf-8")
+            # a binary-serialized scene stores GUIDs as bytes, the two hex digits of each byte swapped
+            Path(t, "game/Assets/Scenes/Level.unity").write_bytes(
+                b"\0\0\0\x16" + unity.swapped(self.PLAYER) + b"\0" * 8 + unity.swapped(self.COIN_PREFAB) + b"\0" * 4)
+            self.assertEqual(unity.projects(t), ["game/"])
+            assets = unity.read(t, "game/")["assets"]
+            main = assets["game/Assets/Scenes/Main.unity"]
+            self.assertEqual((main["format"], main["scripts"], main["prefabs"], main["objects"]),
+                             ("text", ["game/Assets/Scripts/Player.cs"], ["game/Assets/Prefabs/Coin.prefab"],
+                              {"game/Assets/Scripts/Player.cs": ["Hero"]}))
+            level = assets["game/Assets/Scenes/Level.unity"]
+            self.assertEqual((level["format"], level["scripts"], level["prefabs"]),
+                             ("binary", ["game/Assets/Scripts/Player.cs"], ["game/Assets/Prefabs/Coin.prefab"]))
+            self.assertEqual(assets["game/Assets/Settings.asset"]["scripts"], ["game/Assets/Scripts/Settings.cs"])
+            self.assertEqual(assets["game/Assets/Prefabs/Coin.prefab"]["objects"], {"game/Assets/Scripts/Coin.cs": ["Coin"]})
+            text = unity.markdown(t)
+            for line in ("# Unity project `game/` (Unity 6000.0.1f1)", "1 of these files are binary-serialized",
+                         "- `Assets/Scenes/Main.unity`: `Assets/Scripts/Player.cs` on Hero. Places `Assets/Prefabs/Coin.prefab`",
+                         "- `Assets/Scenes/Level.unity` (binary): `Assets/Scripts/Player.cs`. Refers to `Assets/Prefabs/Coin.prefab`",
+                         "## ScriptableObject assets (1)"):
+                self.assertIn(line, text)
+            self.assertNotIn("Unused", text)
+            # a brief gets only the files its area owns, and nothing outside a Unity project
+            part = brief.unity_part({"checkout": t}, {"game/Assets/Scenes/Main.unity"})
+            self.assertIn("### Scenes (1)", part)
+            self.assertNotIn("Level.unity", part)
+            self.assertEqual(brief.unity_part({"checkout": t}, {"game/Assets/Scripts/Coin.cs"}), "")
+
+
 class Skim(unittest.TestCase):
     """skim.py on TypeScript: doc comments, documented exports and relative imports, into a slice that
     validates against the files and builds."""

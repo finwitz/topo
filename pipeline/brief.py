@@ -18,7 +18,8 @@ For code areas it checks that no file is owned twice and lists files nobody owns
 at most one box. It flags an area far larger than the median one (the map finishes when it does), and
 a split into more areas than the depth suggests: such a map is held to the suggested number's floors. Each brief is the playbook's template, filled in: SCHEMA and skeleton first, owned
 files, other areas' files, the routes in the area's files, the must-cover list, flows, the rules, the
-validate command, and the reply format (findings with path:line). Agents write slices to "slices";
+validate command, the reply format (findings with path:line), and in a Unity project the scripts each
+scene, prefab and ScriptableObject asset in the area's files holds (unity.py). Agents write slices to "slices";
 validate, merge with refs.py, then copy them into the map's parts/.
 """
 import json
@@ -28,6 +29,7 @@ import sys
 TOPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(TOPO, "pipeline"))
 import depthcheck  # noqa: E402
+import unity  # noqa: E402
 STEPS = "intake, sources, context, dashboard, analysis, mapping, buildout, delivery, reuse"
 
 RULES = """## Rules
@@ -173,7 +175,14 @@ names written, anything unsure, and FINDINGS (defects, doc-versus-code mismatche
 secrets) with path:line, saying which you verified by re-reading the code.
 
 ## Routes in your files ({len(mine)})
-""" + "\n".join(f"  {m} {p}   {loc}" for m, p, loc in mine) + "\n"
+""" + "\n".join(f"  {m} {p}   {loc}" for m, p, loc in mine) + "\n" + unity_part(cfg, owned)
+
+
+def unity_part(cfg, owned):
+    """In a Unity project: the scripts each scene, prefab and ScriptableObject asset in the area's files holds."""
+    text = unity.markdown(cfg["checkout"], wanted=owned, heading="##")
+    return ("\n" + text + "\nUse this list for which scripts each scene and prefab holds instead of searching those "
+            "files; box the scenes as modules citing the .unity file.\n") if text else ""
 
 
 def engagement_brief(name, a, cfg):
