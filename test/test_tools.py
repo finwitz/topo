@@ -623,6 +623,31 @@ class Skim(unittest.TestCase):
             self.assertTrue(os.path.getsize(os.path.join(t, "index.html")) > 0)
 
 
+class Analysis(unittest.TestCase):
+    def test_the_engine_and_people_calling_in_are_not_coupling(self):
+        node = lambda i, p, k, n=None: {"id": i, "parent": p, "kind": k, "name": n or i, "summary": "x"}
+        edge = lambda a, b, k="calls": {"from": a, "to": b, "kind": k}
+        data = {"meta": {"title": "Game"}, "flows": [], "nodes": [
+            node("app:g", None, "app", "Game"), node("g.loop", "app:g", "group", "Loop"), node("g.ui", "app:g", "group", "UI"),
+            node("f:a.cs", "g.loop", "module"), node("f:b.cs", "g.ui", "module"), node("ext", None, "group"),
+            node("ext.hosting", "ext", "group", "Engine"), node("ext.people", "ext", "group", "People"),
+            node("ext.data", "ext", "group", "Data"), node("x:unity", "ext.hosting", "external", "Unity"),
+            node("x:player", "ext.people", "external", "Player"), node("x:db", "ext.data", "external", "DB")],
+            "edges": [edge("x:unity", "f:a.cs"), edge("x:unity", "f:b.cs"), edge("x:player", "f:b.cs"), edge("f:a.cs", "x:unity"),
+                      edge("f:a.cs", "f:b.cs"), edge("f:b.cs", "f:a.cs"), edge("f:a.cs", "x:db", "writes")]}
+        with tempfile.TemporaryDirectory() as t:
+            Path(t, "topo-data.json").write_text(json.dumps(data), encoding="utf-8")
+            r = tool("analyze.py", t)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            text = Path(t, "ANALYSIS.md").read_text(encoding="utf-8")
+            coupling = text.split("Coupling between subsystems")[1].split("## 5.")[0]
+        self.assertNotIn("\n| Engine |", coupling)          # Unity calling Update is not a dependency of the engine on the game
+        self.assertNotIn("\n| People |", coupling)
+        self.assertIn("| Loop | Engine | 1 |", coupling)   # the game calling the engine still counts, and is no longer two-way
+        self.assertIn("| Loop | Data | 1 |", coupling)
+        self.assertIn("Left out: 2 calls into the code from Engine, 1 call into the code from People", coupling)
+
+
 class Abbrev(unittest.TestCase):
     """validate.py: a box's optional badge (abbrev) is 1 to 3 characters, on a part or the skeleton."""
 

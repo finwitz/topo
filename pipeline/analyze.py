@@ -6,7 +6,8 @@ Everything here is computed from the map's boxes and connections, so it is only 
 mapping: treat it as a structured starting point for a review, not a verdict. Sections:
 connections between applications (each one's integration surface in the others), integration
 contracts (calls the other side does not serve, version pins, contracts shared by several
-applications), capabilities duplicated across applications, coupling between subsystems, hubs,
+applications), capabilities duplicated across applications, coupling between subsystems (leaving out
+the engine, hosting or people calling in), hubs,
 outside-service concentration, delivery status, test coverage, knowledge gaps, findings recorded
 while mapping, and ranked build-out candidates. It also writes BUILDOUT.md next to ANALYSIS.md: a
 draft build-out plan generated from the same numbers.
@@ -336,9 +337,14 @@ def main():
         L.append("")
 
     # ---- coupling between subsystems
-    pair, kinds = Counter(), defaultdict(Counter)
+    # the engine, the hosting platform or a person calling into the code (Unity's Update, a user's click) is not
+    # coupling between subsystems: leave those out and say how many
+    pair, kinds, platform = Counter(), defaultdict(Counter), Counter()
     for e in work:
         a_, b_ = at_depth(e["from"], 1), at_depth(e["to"], 1)
+        if a_ in INFRA_GROUPS and nodes[e["from"]]["kind"] == "external" and b_ not in INFRA_GROUPS:
+            platform[a_] += 1
+            continue
         if a_ != b_:
             pair[(a_, b_)] += 1
             kinds[(a_, b_)][e["kind"]] += 1
@@ -350,6 +356,9 @@ def main():
         back = pair.get((y, x), 0)
         L.append(f"| {name(x)} | {name(y)} | {c} | {', '.join(f'{k} {v}' for k, v in kinds[(x, y)].most_common(3))} | "
                  f"{'yes (' + str(back) + ' back)' if back else ''} |")
+    if platform:
+        L.append("\nLeft out: " + ", ".join(f"{pl(c, 'call')} into the code from {name(g)}" for g, c in platform.most_common())
+                 + " (the platform or a person calling in, which is not coupling).")
 
     # ---- hubs
     fan_in, fan_out = Counter(), Counter()

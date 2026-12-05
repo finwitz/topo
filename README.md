@@ -250,7 +250,9 @@ is how it knows under Codex), else the folder the client started it in. It needs
    `depthcheck.py`, which checks that the code's public definitions have boxes. Their floors are what
    keep a map's depth and precision the same whichever model draws it.
 6. **Analyze**: `analyze.py` writes the connections between applications, coupling, the most
-   depended-on parts, duplication, unfinished work and a draft build-out plan.
+   depended-on parts, duplication, unfinished work and a draft build-out plan. Calls into the code from
+   an engine, the hosting platform or a person (Unity running `Update`, a user's click) don't count as
+   coupling; the analysis says how many it left out.
 
 To keep a map current, `drift.py` lists the boxes whose cited lines changed since the mapped commit,
 grouped by area, so only those agents run again. `contracts.py` checks every route a caller uses

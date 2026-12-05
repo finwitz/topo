@@ -167,6 +167,8 @@ Connections from one subsystem to another (tests and documentation links exclude
 | Orders, customers and promotions | GraphQL API and platform | 14 | http 13, calls 1 |  |
 | GraphQL API and platform | Accounts and authentication | 13 | calls 10, configures 1, triggers 1 | yes (25 back) |
 
+Left out: 10 calls into the code from People and storefronts, 5 calls into the code from Hosting, storage and monitoring (the platform or a person calling in, which is not coupling).
+
 ## 5. Hubs
 
 Module-level boxes with the most incoming connections (most depended on: changes here ripple) and outgoing connections (depend on the most: hardest to test in isolation).
