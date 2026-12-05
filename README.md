@@ -245,7 +245,8 @@ is how it knows under Codex), else the folder the client started it in. It needs
 3. **Split the code into areas** and write one brief per mapping agent (`pipeline/brief.py`), which
    catches files owned twice. In a Unity project, `pipeline/unity.py` lists which scripts each scene,
    prefab and ScriptableObject asset holds (`init.py` writes it to `unity.md`), and each brief carries
-   the part for its own files. Binary-serialized projects give the scripts but not their field values.
+   the part for its own files; many assets of one script, or prefabs in one folder holding the same
+   scripts, share a line. Binary-serialized projects give the scripts but not their field values.
 4. **Map in parallel**: one agent per area writes a slice of the map in the format
    [`pipeline/SCHEMA.md`](pipeline/SCHEMA.md) defines, and validates it against the code
    (`pipeline/validate.py --repo`).

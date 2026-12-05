@@ -16,6 +16,8 @@ and every scene, prefab or asset names the GUIDs of the scripts it holds:
 
 init.py writes the list next to ORIENT.md as unity.md when a checkout holds a Unity project, and
 brief.py gives each agent the part for the files it owns.
+Many ScriptableObject assets of one script, or prefabs in one folder holding the same scripts, share a
+line, so a large project's list stays short enough for a brief.
 """
 import argparse
 import functools
@@ -115,6 +117,32 @@ def text_asset(text, scripts, prefabs):
             "objects": {s: v for s, v in sorted(objects.items()) if v}}
 
 
+GROUP = 3   # this many assets of one script, or prefabs in one folder with the same scripts, share a line
+
+
+def entry(p, a, project, ext):
+    parts = []
+    for s in a["scripts"]:
+        on = a.get("objects", {}).get(s)
+        parts.append(f"`{short(s, project)}`" + (f" on {', '.join(on[:6])}" + (" and more" if len(on) > 6 else "") if on else ""))
+    line = f"- `{short(p, project)}`" + (" (binary)" if a["format"] == "binary" else "") + ": " + ("; ".join(parts) or "no scripts")
+    if a["prefabs"]:
+        # a text scene's PrefabInstance places the prefab; a binary file or an asset only names it
+        verb = "Places" if a["format"] == "text" and ext != ".asset" else "Refers to"
+        line += f". {verb} " + ", ".join(f"`{short(x, project)}`" for x in a["prefabs"][:12]) + (f" and {len(a['prefabs']) - 12} more" if len(a["prefabs"]) > 12 else "")
+    return line
+
+
+def grouped(paths, a, project, ext):
+    scripts = "; ".join(f"`{short(s, project)}`" for s in a["scripts"]) or "no scripts"
+    names = ", ".join(os.path.splitext(os.path.basename(p))[0] for p in paths[:5]) + (f" and {len(paths) - 5} more" if len(paths) > 5 else "")
+    folders = sorted({os.path.dirname(short(p, project)) for p in paths})
+    where = f"`{folders[0]}/`" if len(folders) == 1 else \
+            f"{len(folders)} folders under `{os.path.commonpath(folders).replace(os.sep, '/')}/`"
+    what = "assets" if ext == ".asset" else "prefabs"
+    return f"- {len(paths)} {what} in {where} ({names}): {scripts}"
+
+
 def short(path, project):
     return path[len(project):] if path.startswith(project) else path
 
@@ -141,17 +169,21 @@ def markdown(root, wanted=None, heading="#"):
             if not group:
                 continue
             L.append(f"{heading}# {kind} ({len(group)})\n")
+            # many assets of one script, or many prefabs in one folder holding the same scripts, share a line:
+            # a project's 40 dialogue assets or 60 rock prefabs say no more one by one
+            key = (lambda p, a: tuple(a["scripts"])) if ext == ".asset" else \
+                  (lambda p, a: (os.path.dirname(p), tuple(a["scripts"]))) if ext == ".prefab" else (lambda p, a: p)
+            members = {}
             for p, a in group:
-                parts = []
-                for s in a["scripts"]:
-                    on = a.get("objects", {}).get(s)
-                    parts.append(f"`{short(s, project)}`" + (f" on {', '.join(on[:6])}" + (" and more" if len(on) > 6 else "") if on else ""))
-                line = f"- `{short(p, project)}`" + (" (binary)" if a["format"] == "binary" else "") + ": " + ("; ".join(parts) or "no scripts")
-                if a["prefabs"]:
-                    # a text scene's PrefabInstance places the prefab; a binary file or an asset only names it
-                    verb = "Places" if a["format"] == "text" and ext != ".asset" else "Refers to"
-                    line += f". {verb} " + ", ".join(f"`{short(x, project)}`" for x in a["prefabs"][:12]) + (f" and {len(a['prefabs']) - 12} more" if len(a["prefabs"]) > 12 else "")
-                L.append(line)
+                members.setdefault(key(p, a), []).append(p)
+            done = set()
+            for p, a in group:
+                k = key(p, a)
+                if len(members[k]) < GROUP:
+                    L.append(entry(p, a, project, ext))
+                elif k not in done:
+                    done.add(k)
+                    L.append(grouped(members[k], a, project, ext))
             L.append("")
     return "\n".join(L)
 

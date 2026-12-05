@@ -652,6 +652,29 @@ class UnityScenes(unittest.TestCase):
             self.assertNotIn("Level.unity", part)
             self.assertEqual(brief.unity_part({"checkout": t}, {"game/Assets/Scripts/Coin.cs"}), "")
 
+    def test_many_assets_of_one_script_share_a_line(self):
+        sys.path.insert(0, PIPE)
+        import unity
+        meta = lambda g: f"fileFormatVersion: 2\nguid: {g}\nMonoImporter:\n"
+        holds = lambda g: "%YAML 1.1\n--- !u!114 &50\nMonoBehaviour:\n  m_GameObject: {fileID: 0}\n  m_Script: {fileID: 11500000, guid: " + g + ", type: 3}\n"
+        with tempfile.TemporaryDirectory() as t:
+            files = {"ProjectSettings/ProjectVersion.txt": "m_EditorVersion: 2022.3.1f1\n",
+                     "Assets/Scripts/Settings.cs.meta": meta(self.SETTINGS), "Assets/Scripts/Coin.cs.meta": meta(self.COIN),
+                     "Assets/Data/Easy.asset": holds(self.SETTINGS), "Assets/Data/Hard.asset": holds(self.SETTINGS),
+                     "Assets/Data/Old/Legacy.asset": holds(self.SETTINGS), "Assets/Data/Odd.asset": holds(self.COIN),
+                     "Assets/Rocks/RockA.prefab": holds(self.COIN), "Assets/Rocks/RockB.prefab": holds(self.COIN),
+                     "Assets/Rocks/RockC.prefab": holds(self.COIN), "Assets/Big/Boulder.prefab": holds(self.COIN)}
+            for p_, body in files.items():
+                Path(t, p_).parent.mkdir(parents=True, exist_ok=True)
+                Path(t, p_).write_text(body, encoding="utf-8")
+            text = unity.markdown(t)
+            # three assets of one script share a line naming their common folder; one of another script keeps its own
+            self.assertIn("- 3 assets in 2 folders under `Assets/Data/` (Easy, Hard, Legacy): `Assets/Scripts/Settings.cs`", text)
+            self.assertIn("- `Assets/Data/Odd.asset`: `Assets/Scripts/Coin.cs`", text)
+            # three prefabs in one folder holding the same scripts share a line; one in another folder keeps its own
+            self.assertIn("- 3 prefabs in `Assets/Rocks/` (RockA, RockB, RockC): `Assets/Scripts/Coin.cs`", text)
+            self.assertIn("- `Assets/Big/Boulder.prefab`: `Assets/Scripts/Coin.cs`", text)
+
 
 class Skim(unittest.TestCase):
     """skim.py on TypeScript: doc comments, documented exports and relative imports, into a slice that
