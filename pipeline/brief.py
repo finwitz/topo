@@ -244,7 +244,7 @@ def main():
     apps = sorted({a.get("app", "") for a in code.values()})
     every = sorted(f for app in apps for f in files_under(cfg["checkout"], app))
     cfg["_every"] = every
-    cfg["_defs"] = {p: n for p, n in depthcheck.public_defs(cfg["checkout"]).items() if p in set(every)}
+    cfg["_defs"] = {p: n for p, n in depthcheck.public_defs(cfg["checkout"], depthcheck.map_vendored(cfg["map"])).items() if p in set(every)}
     code_areas = sum(1 for a in cfg["areas"].values() if a.get("kind", "code") == "code")
     cfg["_level"] = depthcheck.map_level(cfg["map"])
     total_defs = sum(len(n) for n in cfg["_defs"].values())

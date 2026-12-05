@@ -59,7 +59,10 @@ rectangle and hue per region (world units; the example uses a 2600 × 1420 world
 applications side by side and outside services along the bottom),
 the `owners` list (path prefix → group, used when a reference has no exact node; first match wins,
 so put specific prefixes before general ones), `endpoint_fallback` (the endpoint service names
-agents may use), `prefix_fallback` for other id families, and a short provenance line per app.
+agents may use), `prefix_fallback` for other id families, `vendored` (path prefixes of third-party code
+the built-in rules miss, such as a library copied into `lib/` or `Assets/Addons/`: the depth check and
+the briefs leave them out, and the check says how many definitions it left out), and a short provenance
+line per app.
 Each `repos` entry has a `url`, the repository's web address, for links into the code at its `commit`.
 GitHub, GitLab and Bitbucket shape those links differently: `init.py` sets `host` (`gitlab` or
 `bitbucket`; GitHub needs none) from the remote, and a GitLab server under another name needs `"host":

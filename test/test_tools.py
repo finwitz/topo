@@ -324,6 +324,45 @@ class DepthCheck(unittest.TestCase):
             self.assertEqual(depthcheck.code_file_count(t), 3)
             self.assertEqual(init.survey(t)["code"], 3)     # ORIENT.md sizes the map the same way
 
+    def test_a_map_names_its_own_vendored_folders(self):
+        sys.path.insert(0, PIPE)
+        import depthcheck
+        with tempfile.TemporaryDirectory() as t:
+            co, m = os.path.join(t, "checkout"), os.path.join(t, "map")
+            files = {"Assets/Scripts/Coin.cs": "public class Coin {\n    public void Collect() {}\n    public void Spin() {}\n}\n",
+                     # a tween library the project copied into a folder of its own naming
+                     "Assets/Addons/Tween/Tweener.cs": "public static class Tweener {\n    public static void Fade() {}\n    public static void Move() {}\n}\n",
+                     "Assets/AddonsGuide.cs": "public class AddonsGuide {\n    public void Show() {}\n    public void Hide() {}\n}\n"}
+            for p_, body in files.items():
+                Path(co, p_).parent.mkdir(parents=True, exist_ok=True)
+                Path(co, p_).write_text(body, encoding="utf-8")
+            Path(m).mkdir()
+            Path(m, "topo-data.json").write_text(json.dumps({"nodes": [{"id": "f:Assets/Scripts/Coin.cs#Coin"}], "edges": []}), encoding="utf-8")
+            Path(m, "topo.config.json").write_text(json.dumps({"vendored": ["Assets/Addons/"]}), encoding="utf-8")
+            self.assertEqual(depthcheck.map_vendored(m), ("Assets/Addons/",))
+            self.assertEqual(sorted(depthcheck.public_defs(co, depthcheck.map_vendored(m))), ["Assets/AddonsGuide.cs", "Assets/Scripts/Coin.cs"])
+            self.assertEqual((depthcheck.code_file_count(co), depthcheck.code_file_count(co, ("Assets/Addons/",))), (3, 2))
+            c = depthcheck.check(m, co, "standard")
+            self.assertEqual((c["total"], c["vendored"]), (6, (("Assets/Addons/",), 3)))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                depthcheck.report(m, co)
+            self.assertIn("left out: 3 in the 1 vendored prefix topo.config.json names (Assets/Addons/)", out.getvalue())
+            self.assertNotIn("Tweener", out.getvalue())
+            # a brief doesn't ask its agent to box them
+            Path(m, "areas.json").write_text(json.dumps({"map": m, "checkout": co, "out": os.path.join(t, "briefs"),
+                "slices": os.path.join(t, "slices"), "areas": {"game": {"app": "", "parents": ["g.game"], "prefixes": ["g"],
+                "budget": 50, "own": ["Assets/"]}}}), encoding="utf-8")
+            subprocess.run([sys.executable, "-I", os.path.join(PIPE, "brief.py"), os.path.join(m, "areas.json")],
+                           check=True, capture_output=True)
+            text = Path(t, "briefs", "game.md").read_text(encoding="utf-8")
+            self.assertIn("Coin.Collect", text)
+            self.assertNotIn("Tweener.Fade", text)
+            # anything but a list of path prefixes is refused
+            Path(m, "topo.config.json").write_text(json.dumps({"vendored": "Assets/Addons/"}), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                depthcheck.map_vendored(m)
+
     def test_more_areas_finish_sooner_not_deeper(self):
         sys.path.insert(0, PIPE)
         import depthcheck

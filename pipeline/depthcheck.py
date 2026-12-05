@@ -31,7 +31,9 @@ floors of the suggested number: whether it can hold every public definition, the
 area's cap divided among its areas. More, smaller areas make a map finish sooner, not deeper.
 
 Tests (test folders, Kotlin and Android test source sets such as jvmTest, and test files), docs,
-examples, vendored folders (Unity's Assets/Standard Assets and Assets/Plugins among them) and generated code (by its name, a generated/ folder, or a "generated" or
+examples, vendored folders (Unity's Assets/Standard Assets and Assets/Plugins among them, and the path
+prefixes a map's topo.config.json lists under "vendored", for a library copied into a folder of the
+project's own naming) and generated code (by its name, a generated/ folder, or a "generated" or
 "do not edit" marker in its first lines) are left out, and so are TypeScript types. A
 file that defines only one or two public names (a component per file, say) counts as mapped at symbol
 level when it has its own file box. Languages read: Python (parsed, with methods),
@@ -237,17 +239,36 @@ def parts_of(root, d):
     return [] if rel == "." else rel.split(os.sep)
 
 
-def public_defs(checkout):
-    """{path: [names]} for every code file outside tests, docs, examples and vendored folders; a method
-    is "Class.method"."""
+def map_vendored(map_dir):
+    """The path prefixes a map's topo.config.json names under "vendored": third-party code in folders
+    no built-in rule recognises (a library copied into Assets/Addons/, lib/ or deps/)."""
+    try:
+        with open(os.path.join(map_dir, "topo.config.json"), encoding="utf-8") as f:
+            value = json.load(f).get("vendored", [])
+    except (OSError, ValueError):
+        return ()
+    if not isinstance(value, list) or not all(isinstance(x, str) and x.strip("./") for x in value):
+        sys.exit(f'depthcheck: {map_dir}/topo.config.json: "vendored" must be a list of path prefixes')
+    return tuple(x.replace("\\", "/").removeprefix("./") for x in value)
+
+
+def skipped(rel, skip):
+    """Whether a path relative to the checkout (a folder's ending in "/") starts with a prefix in skip."""
+    return rel.startswith(skip) if skip else False
+
+
+def public_defs(checkout, skip=()):
+    """{path: [names]} for every code file outside tests, docs, examples and vendored folders, and outside
+    the path prefixes in skip (a map's "vendored" list); a method is "Class.method"."""
     out = {}
     for d, dirs, fs in os.walk(checkout):
         here = parts_of(checkout, d)
         dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in SKIP_DIRS | GENERATED_DIRS
-                         and not TEST_DIR.search(x) and not vendored(here + [x]))
+                         and not TEST_DIR.search(x) and not vendored(here + [x])
+                         and not skipped("/".join(here + [x]) + "/", skip))
         for f in sorted(fs):
             ext = f.rsplit(".", 1)[-1].lower() if "." in f else ""
-            if TEST_FILE.search(f) or GENERATED_FILE.search(f):
+            if TEST_FILE.search(f) or GENERATED_FILE.search(f) or skipped("/".join(here + [f]), skip):
                 continue
             rx = next((r for exts, r in EXPORTS.items() if ext in exts), None)
             if ext != "py" and not rx:
@@ -315,21 +336,23 @@ def map_level(map_dir):
         sys.exit(f"depthcheck: {map_dir}/topo.config.json: {e}")
 
 
-def code_file_count(checkout):
+def code_file_count(checkout, skip=()):
     """The code files in a checkout, as init.py counts them to size a map: files in a language it
-    recognises, outside vendored folders, CSS left out."""
+    recognises, outside vendored folders and the prefixes in skip, CSS left out."""
     import init
     n = 0
     for d, dirs, fs in os.walk(checkout):
-        dirs[:] = [x for x in dirs if not vendored(parts_of(checkout, d) + [x])]
-        n += sum(1 for f in fs if "." in f and init.LANGS.get(f.rsplit(".", 1)[-1].lower()) not in (None, *init.NOT_CODE))
+        here = parts_of(checkout, d)
+        dirs[:] = [x for x in dirs if not vendored(here + [x]) and not skipped("/".join(here + [x]) + "/", skip)]
+        n += sum(1 for f in fs if "." in f and init.LANGS.get(f.rsplit(".", 1)[-1].lower()) not in (None, *init.NOT_CODE)
+                 and not skipped("/".join(here + [f]), skip))
     return n
 
 
-def sized_areas(checkout, level, defs_total):
+def sized_areas(checkout, level, defs_total, skip=()):
     """The most mapping areas the depth suggests for this checkout (the top of init.py's suggestion)."""
     import init
-    suggested = init.agents_at(as_level(level), code_file_count(checkout), defs_total)
+    suggested = init.agents_at(as_level(level), code_file_count(checkout, skip), defs_total)
     return max(int(x) for x in re.findall(r"\d+", suggested))
 
 
@@ -383,7 +406,9 @@ def check(map_dir, checkout, level=None):
         data = json.load(f)
     ids = [n["id"] for n in data["nodes"]]
     have = boxed(ids)
-    defs = public_defs(checkout)
+    skip = map_vendored(map_dir)
+    defs = public_defs(checkout, skip)
+    left_out = sum(len(v) for v in public_defs(checkout).values()) - sum(len(v) for v in defs.values()) if skip else 0
     # a file that defines one or two public names (a component per file, say) is mapped at symbol level
     # by its own file box
     file_boxes = {i[2:] for i in ids if i.startswith("f:") and "#" not in i}
@@ -393,7 +418,7 @@ def check(map_dir, checkout, level=None):
     missing = {p: m for p, m in missing.items() if m}
     total = sum(len(v) for v in defs.values())
     split = code_areas(map_dir)
-    areas = floor_areas(split, sized_areas(checkout, level, total))
+    areas = floor_areas(split, sized_areas(checkout, level, total, skip))
     share = areas / split
     ends = set()
     for e in data["edges"]:
@@ -424,7 +449,7 @@ def check(map_dir, checkout, level=None):
         symbol_ends = {e.split("#", 1)[0] for e in ends if e and e.startswith("f:") and "#" in e}
         ends |= {i for i in measured if i in symbol_ends or reaches(i)}   # f:<path> owns f:<path>#<symbol>
     return {"level": level, "per_area": per_area, "unlined": unlined,
-            "covered": total - sum(len(v) for v in missing.values()), "total": total,
+            "covered": total - sum(len(v) for v in missing.values()), "total": total, "vendored": (skip, left_out),
             "full": full_depth(total, areas, level), "missing": missing,
             "symbols": len(symbols), "standins": 0 if by_file else len(standins), "measured": len(measured), "lone": [s for s in measured if s not in ends],
             "excerpts": sum(1 for n in data["nodes"] if n.get("code")),
@@ -444,6 +469,10 @@ def report(map_dir, checkout, limit=20):
                  + (" (the map can hold them all)" if lv["every_definition"] == "when_it_fits" else "")
                  if c["full"] else "map the ones that carry the logic" if lv["symbols"]
                  else "this depth boxes the entry points and the main mechanisms only"))
+        skip, left_out = c["vendored"]
+        if skip:
+            print(f"  left out: {left_out} in the {len(skip)} vendored "
+                  f"{'prefix' if len(skip) == 1 else 'prefixes'} topo.config.json names ({', '.join(skip)})")
         for path, names in sorted(c["missing"].items(), key=lambda kv: -len(kv[1]))[:limit]:
             print(f"  {path}: {', '.join(names[:10])}{' ...' if len(names) > 10 else ''}")
         ok = not c["full"] or share >= lv["symbols"]

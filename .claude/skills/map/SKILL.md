@@ -73,7 +73,9 @@ the Topo repository or the mapped ones.
    under `ext` sub-groups (data, providers, hosting, people). In `topo.config.json`, add `owners`, a list
    of `["<path prefix>", "<group id>"]` pairs with specific prefixes first; an `endpoint_fallback` entry
    for every service with routes, `{"<service>": ["<box id>", ...]}` (leave it `{}` when there are none);
-   and `area_names`, `{"<area>": "<display name>"}`. Mechanical parts (a generated client, a manifest of
+   `area_names`, `{"<area>": "<display name>"}`; and `vendored`, a list of path prefixes of third-party
+   code in folders of the project's own naming (a library copied into `lib/` or `Assets/Addons/`), so
+   the depth check and the briefs leave it out. Mechanical parts (a generated client, a manifest of
    plugins) can come from a short script instead of an agent.
 4. **Size the work.** `ORIENT.md` gives the depth and suggests how many mapping agents it needs: at
    standard, about one per 100 to 300 boxes; at deep, one per area of about 100 public definitions; an
