@@ -22,7 +22,7 @@ def session(calls, maps, cwd=None):
             {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}]
     msgs += [{"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}}
              for i, (n, a) in enumerate(calls, 2)]
-    env = dict(os.environ, TOPO_MAPS=maps, HOME=maps)   # no ~/topo-maps of the machine running the tests
+    env = dict(os.environ, TOPO_MAPS=maps, HOME=maps, USERPROFILE=maps)   # no ~/topo-maps of the machine running the tests
     r = subprocess.run([sys.executable, "-I", SERVER], input="".join(json.dumps(m) + "\n" for m in msgs),
                        capture_output=True, text=True, env=env, cwd=cwd, timeout=60, encoding="utf-8")
     replies = {x["id"]: x for x in map(json.loads, r.stdout.splitlines())}
@@ -140,10 +140,11 @@ class Server(unittest.TestCase):
         # two maps, and a client (Codex, say) that starts the server outside both clones but shares its roots
         other = os.path.join(self.maps, "other")
         os.makedirs(os.path.join(other, "parts"))
-        for f in ("topo.config.json", "skeleton.json", "clones.json"):
-            Path(other, f).write_text(Path(self.map, f).read_text(encoding="utf-8").replace(self.clone, os.path.join(self.t, "elsewhere")), encoding="utf-8")
+        for f in ("topo.config.json", "skeleton.json"):
+            Path(other, f).write_text(Path(self.map, f).read_text(encoding="utf-8"), encoding="utf-8")
+        Path(other, "clones.json").write_text(json.dumps({"app:shop": os.path.join(self.t, "elsewhere")}), encoding="utf-8")
         Path(other, "parts", "x.json").write_text(Path(self.map, "parts", "core.json").read_text(encoding="utf-8"), encoding="utf-8")
-        env = dict(os.environ, TOPO_MAPS=self.maps, HOME=self.maps)
+        env = dict(os.environ, TOPO_MAPS=self.maps, HOME=self.maps, USERPROFILE=self.maps)
         p = subprocess.Popen([sys.executable, "-I", SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              text=True, env=env, cwd=self.t, encoding="utf-8")
         lines = queue.Queue()

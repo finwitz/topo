@@ -154,7 +154,7 @@ def candidates(staged, paths):
         for p in paths:
             files = [p] if os.path.isfile(p) else [os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs]
             for f in sorted(files):
-                yield os.path.relpath(os.path.abspath(f), ROOT), open(f, "rb").read()
+                yield os.path.relpath(os.path.abspath(f), ROOT).replace(os.sep, "/"), open(f, "rb").read()
         return
     names = git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0")
     for n in filter(None, names):

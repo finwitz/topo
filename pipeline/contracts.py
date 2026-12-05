@@ -332,7 +332,7 @@ def caller_calls(caller, commit, skip=()):
             dirs[:] = sorted(x for x in dirs if x not in routes.SKIP_DIRS)
             for f in sorted(files):
                 full = os.path.join(d, f)
-                rel = os.path.relpath(full, tmp)
+                rel = os.path.relpath(full, tmp).replace(os.sep, "/")
                 if not f.endswith(CODE) or any(rel == s or rel.startswith(s + "/") for s in skip):
                     continue
                 if not caller.get("tests") and routes.is_test("/" + rel):
@@ -515,6 +515,8 @@ def through_mirrors(contracts, private):
 
 
 def main():
+    # its report marks checks with ✓ and ✗: a Windows pipe's default encoding (cp1252) can't write them
+    sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(usage=__doc__)
     ap.add_argument("contracts")
     ap.add_argument("--out")

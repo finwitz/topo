@@ -360,7 +360,7 @@ def tool_owner(args):
             for r in m.repos:
                 clone = m.clones.get(r.get("key"))
                 if clone and (real + os.sep).startswith(os.path.realpath(clone) + os.sep):
-                    candidates.append((m, (r.get("prefix") or "") + os.path.relpath(real, os.path.realpath(clone))))
+                    candidates.append((m, (r.get("prefix") or "") + os.path.relpath(real, os.path.realpath(clone)).replace(os.sep, "/")))
         else:
             rel = raw.lstrip("./")
             candidates.append((m, rel))

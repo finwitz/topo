@@ -246,7 +246,7 @@ def search(items, data, folders, limit=3):
                     lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
                 except OSError:
                     continue
-                rel = os.path.join(base, os.path.relpath(path, root))
+                rel = os.path.join(base, os.path.relpath(path, root)).replace(os.sep, "/")
                 for n, ps in pats.items():
                     if len(hits[n]) >= limit:
                         continue

@@ -49,6 +49,8 @@ def cited(spec):
 
 
 def main():
+    # its report marks checks with ✓ and ✗: a Windows pipe's default encoding (cp1252) can't write them
+    sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(usage=__doc__)
     ap.add_argument("map_dir")
     ap.add_argument("--clones")

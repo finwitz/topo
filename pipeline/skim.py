@@ -237,7 +237,7 @@ def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
     for top in dirs:
         paths = code_files(root, top)
         for path in paths:
-            rel = os.path.relpath(path, root)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
             base = os.path.basename(rel)
             if path.endswith(SCRIPT_EXTS):
                 doc, symbols, imports = script_module(path, set(paths))
@@ -323,12 +323,12 @@ def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
             continue
         gid = f"{id_prefix}." + re.sub(r"[^a-z0-9]+", "-", gname.lower()).strip("-")
         gnode = {"id": gid, "parent": parent, "name": gname[:48], "kind": "group",
-                 "summary": f"{len(files)} {gname.lower()}.", "paths": [prefix + os.path.dirname(os.path.relpath(files[0], root)) + "/"]}
+                 "summary": f"{len(files)} {gname.lower()}.", "paths": [prefix + os.path.dirname(os.path.relpath(files[0], root)).replace(os.sep, "/") + "/"]}
         if repo_key:
             gnode["repo_key"] = repo_key
         nodes.append(gnode)
         for f in files:
-            rel = os.path.relpath(f, root)
+            rel = os.path.relpath(f, root).replace(os.sep, "/")
             with open(f, encoding="utf-8", errors="replace") as fh:
                 text = fh.read(4000)
             m = re.search(r"^(?:description|summary):\s*[\"']?(.+?)[\"']?\s*$", text, re.M)

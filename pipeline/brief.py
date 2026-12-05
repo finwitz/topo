@@ -48,7 +48,7 @@ def files_under(checkout, prefix):
     root = os.path.join(checkout, prefix)
     if os.path.isfile(root):
         return [prefix]
-    return sorted(os.path.relpath(os.path.join(d, f), checkout) for d, _, fs in os.walk(root) for f in fs)
+    return sorted(os.path.relpath(os.path.join(d, f), checkout).replace(os.sep, "/") for d, _, fs in os.walk(root) for f in fs)
 
 
 def lines(path):

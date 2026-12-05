@@ -230,7 +230,7 @@ def main():
     specs = []
     for spec in a.repos:
         if is_url(spec):
-            base = re.sub(r"\.git/?$", "", spec.rstrip("/")).rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+            base = re.split(r"[/\\:]", re.sub(r"\.git/?$", "", spec.rstrip("/\\")))[-1]   # a file:// URL on Windows has backslashes
             specs.append((spec, None, base))
             continue
         path = os.path.abspath(os.path.expanduser(spec))
@@ -239,6 +239,7 @@ def main():
             git(top, "rev-parse", "HEAD")
         except (subprocess.CalledProcessError, FileNotFoundError, NotADirectoryError):
             sys.exit(f"init: {spec} is not a git repository with at least one commit")
+        top = os.path.normpath(top)   # git gives C:/... on Windows
         specs.append((spec, top, os.path.basename(top)))
     name = slug(a.name or specs[0][2])
     out = os.path.abspath(os.path.expanduser(a.out or os.path.join("~", "topo-maps", name)))

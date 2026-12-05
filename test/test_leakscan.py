@@ -21,6 +21,15 @@ def lines(text):
     return [line for _, line, _, _ in leakscan.find(text, PATS)]
 
 
+def home_env(home):
+    """A bare environment whose home folder is home: Windows finds it through USERPROFILE, not HOME, and
+    its programs need SYSTEMROOT."""
+    env = {"PATH": os.environ["PATH"], "HOME": home, "USERPROFILE": home}
+    if "SYSTEMROOT" in os.environ:
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    return env
+
+
 class Find(unittest.TestCase):
     def test_separators_and_camel_case(self):
         for text in ["scripts/extract_acme_ftue.py", "acme-dashboard", "ACME_KEY", "AcmeDashboard",
@@ -88,7 +97,7 @@ class Staged(unittest.TestCase):
     def run_hook(self, root, home, rules=None):
         import subprocess
         import sys
-        env = {"PATH": os.environ["PATH"], "HOME": home, "TOPO_SCAN_ROOT": root, "TOPO_SCAN_TARGETS": ""}
+        env = {**home_env(home), "TOPO_SCAN_ROOT": root, "TOPO_SCAN_TARGETS": ""}
         if rules:
             env["TOPO_RULES"] = rules
         return subprocess.run([sys.executable, "-I", leakscan.__file__, "--staged"], env=env, capture_output=True, text=True, encoding="utf-8")
@@ -130,7 +139,7 @@ class PrivateFolder(unittest.TestCase):
             return super().run(*a, **k)
 
     def env(self, **extra):
-        return {"PATH": os.environ["PATH"], "HOME": self.home, **extra}
+        return {**home_env(self.home), **extra}
 
     def scan(self, path, **extra):
         import subprocess

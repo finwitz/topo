@@ -34,6 +34,7 @@ SKIP_DIRS = {"node_modules", ".git", "__pycache__", "dist", "build", ".venv", "v
 
 
 def is_test(path):
+    path = path.replace(os.sep, "/")
     base = os.path.basename(path)
     return (
         "/tests/" in path
@@ -120,7 +121,7 @@ def collect(checkout, folder="."):
             pm = PY_PREFIX.search(m.group(2))
             prefixes[m.group(1)] = pm.group(1) if pm else ""
         module = os.path.splitext(os.path.basename(f))[0]
-        rel = os.path.relpath(f, checkout)
+        rel = os.path.relpath(f, checkout).replace(os.sep, "/")
         for m in PY_DECO.finditer(text):
             var, method, path = m.groups()
             if var not in prefixes and var != "app":
@@ -134,13 +135,13 @@ def collect(checkout, folder="."):
                 rows.append((method.upper(), (prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
     for f in sorted(walk(base, (".js", ".mjs", ".ts"))):
         text = open(f, encoding="utf-8", errors="replace").read()
-        rel = os.path.relpath(f, checkout)
+        rel = os.path.relpath(f, checkout).replace(os.sep, "/")
         for m in JS_ROUTE.finditer(text):
             if m.group(2).startswith("/"):
                 rows.append((m.group(1).upper(), m.group(2), f"{rel}:{text.count(chr(10), 0, m.start()) + 1}"))
     for f in sorted(walk(base, (".go",))):
         text = open(f, encoding="utf-8", errors="replace").read()
-        rows.extend(_collect_go(text, os.path.relpath(f, checkout)))
+        rows.extend(_collect_go(text, os.path.relpath(f, checkout).replace(os.sep, "/")))
     return sorted(set(rows), key=lambda r: (r[1], r[0]))
 
 
