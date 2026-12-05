@@ -9,9 +9,10 @@ parts/, flows.json) and a gallery.json that says where it came from:
    "about": "one line on the project", "depth": "standard", "minutes": 40, "mapped": "2026-11-24",
    "tokens": {"total": 36363674, "cache_read": 34375456, "output": 345989}}
 
-"tokens" is what the run used, summed from its Claude Code transcripts (the session and its mapping
-agents): every token read or written, the share of them read from the prompt cache, and the tokens
-written.
+"tokens" is what the run used, summed from its Claude Code transcripts by pipeline/tokens.py (the
+session and its mapping agents): every token read or written, the share of them read from the prompt
+cache, and the tokens written. "scope": "agents" in it says the session that led the run isn't counted,
+and the card says "by its mapping agents".
 
 The index also lists the example map in maps/saleor. Every number on the index is read from the
 built maps, never typed in.
@@ -57,7 +58,8 @@ def card(entry, c, href):
     made = [f"{entry['depth']} depth"]
     t = entry.get("tokens")
     if t:
-        made.append(f"about {tokens(t['total'])} tokens, {round(100 * t['cache_read'] / t['total'])}% from cache")
+        by = " by its mapping agents" if t.get("scope") == "agents" else ""
+        made.append(f"about {tokens(t['total'])} tokens{by}, {round(100 * t['cache_read'] / t['total'])}% from cache")
     if entry.get("minutes"):
         made.append(f"{entry['minutes']} minutes")
     src = html.escape(entry["repository"])

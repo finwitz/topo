@@ -4,5 +4,11 @@
  "license": "Apache 2.0",
  "about": "Unity's open-source action-adventure game: the player, critters and NPCs on state machines, quests, inventory, cooking, saving, scenes and UI, read from C# and the project's scenes and prefabs.",
  "depth": "standard",
- "mapped": "2026-12-05"
+ "mapped": "2026-12-05",
+ "tokens": {
+  "total": 48763469,
+  "cache_read": 46006591,
+  "output": 410552,
+  "scope": "agents"
+ }
 }

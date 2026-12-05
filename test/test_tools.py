@@ -747,6 +747,45 @@ class UnityScenes(unittest.TestCase):
             self.assertIn("## Prefabs (3)", text)
 
 
+class Tokens(unittest.TestCase):
+    """tokens.py: a run's token use from Claude Code transcripts."""
+
+    def test_replies_counted_once_in_the_window_and_matching_transcripts(self):
+        reply = lambda mid, ts, i, cw, cr, o: json.dumps({"type": "assistant", "timestamp": ts, "message": {
+            "id": mid, "usage": {"input_tokens": i, "cache_creation_input_tokens": cw, "cache_read_input_tokens": cr,
+                                 "output_tokens": o}}})
+        with tempfile.TemporaryDirectory() as t:
+            agents = Path(t, "session", "subagents")
+            agents.mkdir(parents=True)
+            Path(agents, "agent-a.jsonl").write_text("\n".join([
+                json.dumps({"type": "user", "message": {"content": "read ~/topo-maps/game/briefs/core.md"}}),
+                reply("m1", "2026-12-05T10:00:00Z", 10, 100, 1000, 5),
+                reply("m1", "2026-12-05T10:00:00Z", 10, 100, 1000, 5),      # one reply over two lines
+                reply("m2", "2026-12-05T10:30:00Z", 0, 0, 2000, 20),
+                reply("m3", "2026-12-05T12:00:00Z", 0, 0, 9000, 90),        # after the window
+                "not json"]), encoding="utf-8")
+            Path(agents, "agent-b.jsonl").write_text(reply("m9", "2026-12-05T10:10:00Z", 1, 1, 1, 1), encoding="utf-8")
+            sys.path.insert(0, PIPE)
+            import tokens
+            files = tokens.transcripts([os.path.join(t, "session")])
+            self.assertEqual(len(files), 2)
+            c = tokens.count(files, match="topo-maps/game", until="2026-12-05T11")
+            self.assertEqual((c["total"], c["cache_read"], c["output"], c["transcripts"], c["replies"]),
+                             (3135, 3000, 25, 1, 2))
+            # the command line writes the field into gallery.json, saying it covers only the agents
+            gallery = Path(t, "gallery.json")
+            gallery.write_text(json.dumps({"name": "Game"}), encoding="utf-8")
+            r = subprocess.run([sys.executable, "-I", os.path.join(PIPE, "tokens.py"), os.path.join(t, "session"),
+                                "--match", "topo-maps/game", "--scope", "agents", "--gallery", str(gallery)],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(gallery.read_text(encoding="utf-8"))["tokens"],
+                             {"total": 12225, "cache_read": 12000, "output": 115, "scope": "agents"})
+            r = subprocess.run([sys.executable, "-I", os.path.join(PIPE, "tokens.py"), t, "--match", "nothing"],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r.returncode, 0)
+
+
 class Skim(unittest.TestCase):
     """skim.py on TypeScript: doc comments, documented exports and relative imports, into a slice that
     validates against the files and builds."""

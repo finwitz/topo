@@ -35,7 +35,9 @@ analysis is in [`maps/saleor/ANALYSIS.md`](maps/saleor/ANALYSIS.md).
 
 The same website link opens the **gallery**: FastAPI, the MCP Python SDK, Hono and Chop Chop (Unity's
 open-source game, read from its C# and its scenes and prefabs), each mapped with Topo at standard depth,
-the first three with 36 to 61 million tokens each, with their sources in [`gallery/`](gallery/).
+the first three with 36 to 61 million tokens each and Chop Chop's three mapping agents with 49 million,
+with their sources in [`gallery/`](gallery/). `pipeline/tokens.py` sums a run's tokens from its Claude
+Code transcripts.
 
 ![The Saleor example map at its top level: three applications, the outside services they use, and the connections between them](docs/saleor-overview.jpg)
 
@@ -302,7 +304,9 @@ pipeline/SCHEMA.md           the slice format mapping agents write
 pipeline/*.py                init, checkout, routes, brief, validate, build, refs, symcheck, depthcheck, finish,
                              analyze, stack_report, drift, contracts, skim, anonymize, generalize, leakscan,
                              settings, depths (depths.json: overview, standard, deep), features (the
-                             Features view), mcp_server (the map server for coding agents)
+                             Features view), mcp_server (the map server for coding agents), unity
+                             (which scripts each Unity scene and prefab holds), tokens (a run's token
+                             use, from its transcripts)
 hooks/                       the leak guard as a pre-commit hook
 test/                        unit tests, the browser smoke test and run.sh
 maps/saleor/                 the example map: config, skeleton, slices, flows, page and analysis
