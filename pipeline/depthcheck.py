@@ -17,7 +17,9 @@ Four measures, each with a floor:
                       at 150 boxes an area), at least 65% must have one. A larger map is mapped at the
                       depth of its core, so then the report only lists the files with the most left out.
   connections         symbol boxes (f:<path>#<name>) with at least one connection: 80% or more. A box with
-                      none says what a function is but not what it does in the system.
+                      none says what a function is but not what it does in the system. The file box of a
+                      file with one or two public names stands in for its symbol boxes, so it counts here
+                      too, as it does towards an area's symbol boxes.
   symbol boxes        per area: at least 65% of its public definitions, counting at most 75 of them, so
                       an area of a large codebase still goes to symbol level. Every symbol box cites a
                       line (path:line), or the line can't be checked.
@@ -375,7 +377,8 @@ def excerpts_per_area(level=DEFAULT_LEVEL, share=1.0):
 
 def check(map_dir, checkout, level=None):
     level = as_level(level) if level else map_level(map_dir)
-    data = json.load(open(os.path.join(map_dir, "topo-data.json"), encoding="utf-8"))
+    with open(os.path.join(map_dir, "topo-data.json"), encoding="utf-8") as f:
+        data = json.load(f)
     ids = [n["id"] for n in data["nodes"]]
     have = boxed(ids)
     defs = public_defs(checkout)
@@ -395,18 +398,20 @@ def check(map_dir, checkout, level=None):
         ends.add(e.get("from") or e.get("source"))
         ends.add(e.get("to") or e.get("target"))
     symbols = [i for i in ids if i.startswith("f:") and "#" in i]
+    # the file boxes standing in for symbol boxes: a small file's own box, when it has no symbol box inside
+    standins = sorted("f:" + p for p in small if p not in have)
     per_area = []
     for name, own, exclude in area_owners(map_dir):
         d = sum(len(v) for p, v in defs.items() if owned(p, own, exclude))
-        got = sum(1 for i in symbols if owned(i[2:].split("#", 1)[0], own, exclude))
-        got += sum(1 for p in small if owned(p, own, exclude) and p not in have)
-        per_area.append((name, got, symbols_needed(d, level, share), d))
+        stand = sum(1 for i in standins if owned(i[2:], own, exclude))
+        got = sum(1 for i in symbols if owned(i[2:].split("#", 1)[0], own, exclude)) + stand
+        per_area.append((name, got, symbols_needed(d, level, share), d, stand))
     unlined = [n["id"] for n in data["nodes"] if n["id"].startswith("f:") and "#" in n["id"]
                and not re.search(r":\d+", (n.get("paths") or [""])[0])]
     # at overview a map may stop at files, so its file boxes count toward the connection floor too
     # an overview may stop at files, so there the file boxes are what must be connected
     by_file = level["connect"] == "files"
-    measured = [i for i in ids if i.startswith("f:") and "#" not in i] if by_file else symbols
+    measured = [i for i in ids if i.startswith("f:") and "#" not in i] if by_file else symbols + standins
     if by_file:
         # a file box counts as connected when it, or a box inside it, has a connection
         kids = {}
@@ -419,7 +424,7 @@ def check(map_dir, checkout, level=None):
     return {"level": level, "per_area": per_area, "unlined": unlined,
             "covered": total - sum(len(v) for v in missing.values()), "total": total,
             "full": full_depth(total, areas, level), "missing": missing,
-            "symbols": len(symbols), "measured": len(measured), "lone": [s for s in measured if s not in ends],
+            "symbols": len(symbols), "standins": 0 if by_file else len(standins), "measured": len(measured), "lone": [s for s in measured if s not in ends],
             "excerpts": sum(1 for n in data["nodes"] if n.get("code")),
             "excerpts_needed": min(level["excerpts"] * areas, len(symbols))}
 
@@ -442,9 +447,10 @@ def report(map_dir, checkout, limit=20):
         ok = not c["full"] or share >= lv["symbols"]
     else:
         print("public definitions: none found in a language this check reads")
-    for name, got, need, d in c["per_area"]:
+    for name, got, need, d, stand in c["per_area"]:
         if d and need:
-            print(f"symbol boxes in {name}: {got} (at least {need}, for {d} public definitions)")
+            split = f"{got - stand} symbol boxes and {stand} file {'box' if stand == 1 else 'boxes'} of files with one or two public names; " if stand else ""
+            print(f"symbol boxes in {name}: {got} ({split}at least {need}, for {d} public definitions)")
             ok = ok and got >= need
     if c["unlined"]:
         print(f"symbol boxes that cite no line: {len(c['unlined'])} (every one must, as path:line)")
@@ -453,7 +459,8 @@ def report(map_dir, checkout, limit=20):
         ok = False
     if c["measured"]:
         connected = 1 - len(c["lone"]) / c["measured"]
-        what = "file boxes (or a box inside them)" if lv["connect"] == "files" else "symbol boxes"
+        what = ("file boxes (or a box inside them)" if lv["connect"] == "files" else
+                "symbol boxes and the file boxes standing in for them" if c["standins"] else "symbol boxes")
         print(f"{what} with a connection: {c['measured'] - len(c['lone'])}/{c['measured']} ({connected:.0%}; "
               f"at least {CONNECTED_FLOOR:.0%})")
         for s in c["lone"][:limit]:

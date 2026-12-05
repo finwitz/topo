@@ -1,6 +1,8 @@
 """Tests for the mapping tools (checkout, drift, routes, brief, contracts, the slice validator) on throwaway git repositories.
 usage (from topo/): python3 -I -m unittest discover -s test -p 'test_*.py'
 """
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -273,6 +275,18 @@ class DepthCheck(unittest.TestCase):
             self.assertNotIn("web/model.ts", c["missing"])        # one public name: its file box counts
             self.assertIn("pkg/core.py", c["missing"])            # three: they need boxes of their own
             self.assertEqual(c["per_area"][0][1], 1)
+            # and so it is held to the connection floor like the symbol boxes it stands in for
+            self.assertEqual((c["per_area"][0][4], c["standins"], c["measured"], c["lone"]), (1, 1, 1, ["f:web/model.ts"]))
+            Path(t, "map", "topo-data.json").write_text(json.dumps({"nodes": [
+                {"id": "f:web/model.ts"}, {"id": "f:pkg/core.py"}, {"id": "f:pkg/core.py#start"}],
+                "edges": [{"from": "f:web/model.ts", "to": "f:pkg/core.py#start", "kind": "calls"}]}), encoding="utf-8")
+            c = depthcheck.check(os.path.join(t, "map"), t, "standard")
+            self.assertEqual((c["per_area"][0][1], c["per_area"][0][4], c["measured"], c["lone"]), (2, 1, 2, []))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                depthcheck.report(os.path.join(t, "map"), t)
+            self.assertIn("1 symbol boxes and 1 file box of files with one or two public names", out.getvalue())
+            self.assertIn("symbol boxes and the file boxes standing in for them with a connection: 2/2", out.getvalue())
             # an area's symbol boxes: 65% of its public definitions, counting at most 75
             self.assertEqual((depthcheck.symbols_needed(54), depthcheck.symbols_needed(623)), (36, 49))
             # the three depths: an overview needs no symbol boxes, deep counts every public definition
