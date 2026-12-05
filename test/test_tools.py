@@ -553,6 +553,76 @@ class Contracts(unittest.TestCase):
         self.assertIn("bases", r.stderr)
 
 
+class Skim(unittest.TestCase):
+    """skim.py on TypeScript: doc comments, documented exports and relative imports, into a slice that
+    validates against the files and builds."""
+
+    def test_a_skimmed_typescript_folder_validates_and_builds(self):
+        with tempfile.TemporaryDirectory() as t:
+            files = {
+                "web/src/index.ts": "/** The shop's web client: carts, checkout and the API it calls. */\n\n"
+                                    "export { Cart } from './cart/index.js'\nexport * from \"./api\"\n",
+                "web/src/api.ts": "/*! (c) Example. MIT license */\n/* eslint-disable no-console */\n"
+                                  "/**\n * @file Talks to the shop's REST API.\n *\n * Every call goes through request().\n */\n"
+                                  "import { log } from './log'\nimport express from 'express'   // a package: no edge\n\n"
+                                  "/** Sends a request and parses the JSON it returns. */\n"
+                                  "export async function request<T>(path: string, init?: RequestInit): Promise<T> {\n"
+                                  "  return (await fetch(path, init)).json()\n}\n\n"
+                                  "/**\n * Lists the orders of a customer.\n * @param id the customer\n */\n"
+                                  "export const listOrders = async (id: string) => request(`/orders?c=${id}`)\n\n"
+                                  "export function undocumented() {}\n/** Private by convention. */\nexport function _hidden() {}\n",
+                "web/src/log.ts": "/** Writes a line to the console. */\nexport function log(msg: string) { console.log(msg) }\n",
+                "web/src/cart/index.ts": "// Carts: what a shopper is about to buy.\n\nexport { Cart } from './cart'\n",
+                "web/src/cart/cart.ts": "import { request } from '../api.js'\n\n/** A shopper's cart, kept on the server. */\n"
+                                        "@sealed\nexport class Cart extends Base<{ id: string }> {\n  add() { return request('/cart') }\n}\n",
+                "web/src/cart/cart.test.ts": "/** Tests. */\nexport function testCart() {}\n",
+                "web/src/types.d.ts": "/** Declarations. */\nexport declare function declared(): void\n",
+            }
+            for rel, text in files.items():
+                Path(t, "app", rel).parent.mkdir(parents=True, exist_ok=True)
+                Path(t, "app", rel).write_text(text)
+            sys.path.insert(0, PIPE)
+            import skim
+            nodes, edges = skim.skim(os.path.join(t, "app"), ["web/src"], prefix="", parent="app:web", id_prefix="web")
+            by = {n["id"]: n for n in nodes}
+            self.assertEqual(sorted(i for i in by if i.startswith("f:")), [
+                "f:web/src/api.ts", "f:web/src/api.ts#listOrders", "f:web/src/api.ts#request",
+                "f:web/src/cart/cart.ts", "f:web/src/cart/cart.ts#Cart", "f:web/src/cart/index.ts",
+                "f:web/src/index.ts", "f:web/src/log.ts", "f:web/src/log.ts#log"])   # no tests, declarations,
+            # undocumented or _ exports
+            # the module doc: past a license and a tool directive, its @file text; a comment right on a
+            # declaration documents that, not the module
+            self.assertEqual(by["f:web/src/api.ts"]["summary"], "Talks to the shop's REST API.")
+            self.assertEqual(by["f:web/src/log.ts"]["summary"], "log.ts (no doc comment).")
+            self.assertEqual(by["f:web/src/log.ts#log"]["summary"], "Writes a line to the console.")
+            self.assertEqual(by["f:web/src/api.ts#request"]["signature"],
+                             "async function request<T>(path: string, init?: RequestInit): Promise<T>")
+            self.assertEqual(by["f:web/src/api.ts#listOrders"]["summary"], "Lists the orders of a customer.")
+            self.assertEqual(by["f:web/src/cart/cart.ts#Cart"]["paths"], ["web/src/cart/cart.ts:5"])
+            self.assertEqual(by["f:web/src/cart/cart.ts#Cart"]["signature"], "class Cart extends Base<{ id: string }>")
+            # a folder's doc comes from its index file
+            self.assertEqual(by["web.web-src-cart"]["summary"], "Carts: what a shopper is about to buy.")
+            self.assertEqual(sorted((e["from"][2:], e["to"][2:], e["evidence"]) for e in edges), [
+                ("web/src/api.ts", "web/src/log.ts", "web/src/api.ts:8"),
+                ("web/src/cart/cart.ts", "web/src/api.ts", "web/src/cart/cart.ts:1"),   # '../api.js' is api.ts
+                ("web/src/cart/index.ts", "web/src/cart/cart.ts", "web/src/cart/index.ts:3"),
+                ("web/src/index.ts", "web/src/api.ts", "web/src/index.ts:4"),
+                ("web/src/index.ts", "web/src/cart/index.ts", "web/src/index.ts:3")])
+            # the slice validates against the files it cites, and the map builds
+            m = os.path.join(t, "map")
+            os.makedirs(os.path.join(m, "parts"))
+            Path(m, "topo.config.json").write_text(json.dumps({"title": "Web", "regions": [{"id": "app:web", "rect": [0, 0, 100, 100]}]}))
+            Path(m, "skeleton.json").write_text(json.dumps({"nodes": [{"id": "app:web", "name": "Web", "kind": "app", "summary": "The web client."}]}))
+            r = tool("skim.py", os.path.join(t, "app"), "web/src", "--parent", "app:web", "--id-prefix", "web",
+                     "--out", os.path.join(m, "parts", "web.json"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            r = tool("validate.py", m, "--repo", os.path.join(t, "app"))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            r = tool("build.py", m, "--out", os.path.join(t, "index.html"))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertTrue(os.path.getsize(os.path.join(t, "index.html")) > 0)
+
+
 class Abbrev(unittest.TestCase):
     """validate.py: a box's optional badge (abbrev) is 1 to 3 characters, on a part or the skeleton."""
 

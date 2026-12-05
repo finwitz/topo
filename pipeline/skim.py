@@ -1,11 +1,20 @@
-"""Skim a Python source tree into Topo boxes: packages as groups, each module with what its docstring
-says, its documented public classes and functions, and the imports between modules.
+"""Skim a Python, TypeScript or JavaScript source tree into Topo boxes: folders as groups, each module
+with what its docstring (or leading doc comment) says, its documented public classes and functions, and
+the imports between modules.
 
 usage: python3 -I pipeline/skim.py ROOT DIR [DIR ...] --prefix P --parent ID --id-prefix S --out slice.json
 
 A skim is not a mapping run. It reads what the code says about itself (docstrings, signatures,
 imports), not how it works, so maps label a skimmed application as such. Use it to give a system
 real structure until it is mapped with the map skill.
+
+TypeScript and JavaScript (.ts, .tsx, .js, .jsx, .mjs, .cjs): a module's doc comment is its first
+comment that isn't a license or a directive for a tool (eslint, @ts-, prettier), unless it sits right on
+top of a declaration (then it documents that) and has no @file, @fileoverview, @module or
+@packageDocumentation tag. A folder's comes from its index file.
+Its symbols are the exported functions, classes and arrow functions with a /** */ comment of their own.
+Imports between modules are followed for relative paths ('./x', '../x/index.js'), not for packages or
+tsconfig path aliases. Declaration files (.d.ts), tests, mocks and node_modules are left out.
 """
 import argparse
 import ast
@@ -15,6 +24,25 @@ import os
 import re
 
 MAX_SYMBOLS = 15
+SCRIPT_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+SKIP_DIRS = {"__pycache__", "tests", "node_modules", "__tests__", "__mocks__"}
+SCRIPT_TEST = re.compile(r"\.(test|spec|stories)\.\w+$|\.d\.[cm]?ts$|\.min\.js$")
+# comments, blanked when imports are read; strings are matched only so that a // inside one stays
+COMMENT_OR_STRING = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`', re.S)
+LEADING = re.compile(r'\s*(?:#![^\n]*\n)?(?:\s*(?:"use [a-z]+"|\'use [a-z]+\');?)*')
+DIRECTIVE = re.compile(r"^/[/*]+!?\s*(?:eslint|@ts-|prettier|istanbul|c8\b|jshint|global\b|tslint|biome-|#region|"
+                       r"<reference|@jsx|@flow|webpack)", re.I)   # comments for tools, not readers
+MODULE_TAG = re.compile(r"@(?:file|fileoverview|overview|module|packageDocumentation)\b")
+SCRIPT_EXPORT = re.compile(
+    r"^export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?"
+    r"(?:(?P<fn>function)\b\*?\s*(?P<fname>[A-Za-z_$][\w$]*)"
+    r"|(?:abstract\s+)?(?P<cls>class)\s+(?P<cname>[A-Za-z_$][\w$]*)"
+    r"|(?:const|let|var)\s+(?P<aname>[A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:async\b|function\b|\(|[A-Za-z_$][\w$]*\s*=>))",
+    re.M)
+SCRIPT_IMPORT = re.compile(
+    r"""(?:^|[;\s])(?:import|export)\b[^'"`;]*?\bfrom\s*(['"])(?P<a>[^'"\n]+)\1"""
+    r"""|(?:^|[;\s])import\s*(['"])(?P<b>[^'"\n]+)\3"""
+    r"""|\b(?:require|import)\s*\(\s*(['"])(?P<c>[^'"\n]+)\5\s*\)""", re.M)
 
 
 def sentence(text, limit):
@@ -55,6 +83,118 @@ def signature(node):
     return f"{'async ' if isinstance(node, ast.AsyncFunctionDef) else ''}def {node.name}({args}){ret}"
 
 
+def comment_text(block):
+    """The words of a comment: a /** */ block's lines without their stars, up to its first tag (whose
+    @file, @fileoverview or @description text is kept), or a run of // lines."""
+    if block.startswith("//"):
+        return "\n".join(re.sub(r"^\s*//+ ?", "", x) for x in block.splitlines()).strip()
+    out = []
+    for line in block[2:-2].lstrip("*!").splitlines():
+        line = re.sub(r"^\s*\*+ ?", "", line).rstrip()
+        tag = re.match(r"@(\w+)\s*(.*)", line.strip())
+        if tag and tag.group(1) in ("file", "fileoverview", "overview", "description"):
+            line = tag.group(2)
+        elif tag and tag.group(1) in ("module", "packageDocumentation"):
+            continue
+        elif tag:
+            break
+        out.append(line)
+    return "\n".join(out).strip()
+
+
+def script_doc(text):
+    """A TypeScript or JavaScript module's doc comment: its first leading comment that isn't a license
+    and doesn't document the declaration right below it."""
+    i = LEADING.match(text).end()
+    while True:
+        m = re.compile(r"\s*(/\*.*?\*/|(?://[^\n]*(?:\n[ \t]*//[^\n]*)*))", re.S).match(text, i)
+        if not m:
+            return ""
+        block, i = m.group(1), m.end()
+        rest = text[i:]
+        if block.startswith("/*!") or re.search(r"copyright|license|spdx", block, re.I) or DIRECTIVE.match(block):
+            continue
+        if MODULE_TAG.search(block):
+            return comment_text(block)
+        declares = re.match(r"[ \t]*\n?[ \t]*(?:@|export\b|function\b|class\b|const\b|let\b|var\b|async\b|abstract\b)", rest)
+        return "" if declares else comment_text(block)
+
+
+def symbol_doc(text, start):
+    """The /** */ comment right above a declaration (decorators may come between), or ""."""
+    before = text[:start].rstrip()
+    while True:
+        dec = re.search(r"@[\w.]+(?:\([^()]*\))?\s*$", before)
+        if not dec:
+            break
+        before = before[:dec.start()].rstrip()
+    if not before.endswith("*/"):
+        return ""
+    begin = before.rfind("/*")
+    return comment_text(before[begin:]) if before.startswith("/**", begin) else ""
+
+
+def script_signature(text, start):
+    """A declaration's header: up to its body's { (or an arrow's =>), on one line, without export."""
+    depth, i = 0, start
+    while i < len(text) and i < start + 2000:
+        c = text[i]
+        if c in "(<[":
+            depth += 1
+        elif c in ")]" or (c == ">" and text[i - 1] != "="):
+            depth -= 1
+        elif depth <= 0 and (c in "{;" or text.startswith("=>", i)):
+            end = i + 2 if text.startswith("=>", i) else i
+            break
+        i += 1
+    else:
+        end = i
+    head = " ".join(text[start:end].split())
+    return re.sub(r"^export\s+(?:default\s+)?(?:declare\s+)?", "", head)
+
+
+def script_module(path, files):
+    """(doc, [(name, kind, summary, signature, line)], [(line, imported file)]) for a TypeScript or
+    JavaScript file; imports only to files in `files`."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    symbols = []
+    for m in SCRIPT_EXPORT.finditer(text):
+        name = m.group("fname") or m.group("cname") or m.group("aname")
+        doc = symbol_doc(text, m.start())
+        if not doc or name.startswith("_"):
+            continue
+        symbols.append((name, "class" if m.group("cls") else "function", sentence(doc, 200),
+                        script_signature(text, m.start()), text.count("\n", 0, m.start()) + 1))
+    code = COMMENT_OR_STRING.sub(lambda m: m.group(0) if m.group(0)[0] in "\"'`" else re.sub(r"[^\n]", " ", m.group(0)), text)
+    imports = []
+    for m in SCRIPT_IMPORT.finditer(code):
+        spec = m.group("a") or m.group("b") or m.group("c")
+        if not spec.startswith("."):
+            continue
+        base = os.path.normpath(os.path.join(os.path.dirname(path), spec))
+        stem = re.sub(r"\.[cm]?jsx?$", "", base)   # TypeScript's ESM imports name the .js it compiles to
+        cands = [base] + [stem + e for e in SCRIPT_EXTS] + [os.path.join(base, "index" + e) for e in SCRIPT_EXTS]
+        hit = next((c for c in cands if c in files), None)
+        if hit and hit != path:
+            line = text.count("\n", 0, m.start(next(g for g in ("a", "b", "c") if m.group(g)))) + 1
+            imports.append((line, hit))
+    return script_doc(text), symbols, imports
+
+
+def code_files(root, top):
+    """The Python, TypeScript and JavaScript files under root/top, in path order, without tests."""
+    out = []
+    for d, dirs, fs in os.walk(os.path.join(root, top)):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not x.startswith(".")]
+        for f in fs:
+            if f.endswith(".py") and not f.startswith("test_") and f != "__init__.py":
+                out.append(os.path.join(d, f))
+            elif f.endswith(SCRIPT_EXTS) and not SCRIPT_TEST.search(f):
+                out.append(os.path.join(d, f))
+    return sorted(out)
+
+
 def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
     """(nodes, edges) for the Python packages under `dirs` (relative to `root`), cited as prefix + path.
 
@@ -69,6 +209,8 @@ def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
         par = group_for(up, top) if rel_dir != top and up else parent
         gid = f"{id_prefix}." + re.sub(r"[^a-z0-9]+", "-", rel_dir.lower()).strip("-")
         init = os.path.join(root, rel_dir, "__init__.py")
+        index = next((os.path.join(root, rel_dir, "index" + e) for e in SCRIPT_EXTS
+                      if os.path.exists(os.path.join(root, rel_dir, "index" + e))), None)
         doc = ""
         if os.path.exists(init):
             try:
@@ -76,8 +218,13 @@ def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
                     doc = ast.get_docstring(ast.parse(fh.read())) or ""
             except SyntaxError:
                 doc = ""
+        elif index:
+            with open(index, encoding="utf-8", errors="replace") as fh:
+                doc = script_doc(fh.read())
+        python_here = any(f.endswith(".py") for _, _, fs in os.walk(os.path.join(root, rel_dir)) for f in fs)
+        word = "package" if python_here else "folder"
         node = {"id": gid, "parent": par, "name": os.path.basename(rel_dir)[:48], "kind": "group",
-                "summary": sentence(doc, 200) or f"The {os.path.basename(rel_dir)} package.", "paths": [prefix + rel_dir + "/"]}
+                "summary": sentence(doc, 200) or f"The {os.path.basename(rel_dir)} {word}.", "paths": [prefix + rel_dir + "/"]}
         if doc:
             node["detail"] = paragraph(doc, 1200)
         if repo_key and par == parent:
@@ -86,11 +233,26 @@ def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
         groups[rel_dir] = gid
         return gid
 
+    scripts = {}   # path: (module id, [(line, imported path)])
     for top in dirs:
-        for path in sorted(glob.glob(os.path.join(root, top, "**", "*.py"), recursive=True)):
+        paths = code_files(root, top)
+        for path in paths:
             rel = os.path.relpath(path, root)
             base = os.path.basename(rel)
-            if "__pycache__" in rel or "/tests/" in "/" + rel or base.startswith("test_") or base == "__init__.py":
+            if path.endswith(SCRIPT_EXTS):
+                doc, symbols, imports = script_module(path, set(paths))
+                gid = group_for(os.path.dirname(rel), top)
+                mid = f"f:{prefix}{rel}"
+                stem = os.path.splitext(base)[0]
+                mod = {"id": mid, "parent": gid, "name": role_name(doc, stem), "kind": "module",
+                       "summary": sentence(doc, 200) or f"{base} (no doc comment).", "paths": [prefix + rel]}
+                if doc and len(paragraph(doc, 1200)) > len(mod["summary"]) + 20:
+                    mod["detail"] = paragraph(doc, 1200)
+                nodes.append(mod)
+                for name, kind, summary, sig, line in symbols[:MAX_SYMBOLS]:
+                    nodes.append({"id": f"{mid}#{name}", "parent": mid, "name": (name if kind == "class" else name + "()")[:48],
+                                  "kind": kind, "summary": summary, "signature": sig[:400], "paths": [f"{prefix}{rel}:{line}"]})
+                scripts[path] = (mid, imports)
                 continue
             try:
                 with open(path, encoding="utf-8") as fh:
@@ -147,6 +309,13 @@ def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
                                       "evidence": f"{mod['paths'][0]}:{lineno}"})
                         break
         mod.pop("_dotted", None)
+    for mid, imports in scripts.values():
+        for line, target in imports:
+            to = scripts.get(target, (None,))[0]
+            if to and (mid, to) not in seen:
+                seen.add((mid, to))
+                edges.append({"from": mid, "to": to, "kind": "calls", "label": "imports",
+                              "evidence": f"{mid[2:]}:{line}"})
 
     for pattern, kind, gname in extras:
         files = sorted(glob.glob(os.path.join(root, pattern)))
