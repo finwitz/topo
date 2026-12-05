@@ -1,0 +1,159 @@
+{
+ "nodes": [
+  {
+   "id": "app:open-project-1",
+   "parent": null,
+   "name": "Chop Chop",
+   "kind": "app",
+   "summary": "Unity's first Open Project: a small open-source action-adventure demo in Unity 2020.3, where a young hero explores an island, fights critters, cooks, talks to townsfolk and follows quests; development stopped in December 2021.",
+   "repo": "UnityTechnologies/open-project-1"
+  },
+  {
+   "id": "cc.characters",
+   "parent": "app:open-project-1",
+   "name": "Characters and combat",
+   "kind": "group",
+   "summary": "The protagonist, critters and townsfolk: their configs, health, attacks and the state-machine actions and conditions that drive them."
+  },
+  {
+   "id": "cc.statemachine",
+   "parent": "app:open-project-1",
+   "name": "State machine framework",
+   "kind": "group",
+   "summary": "A ScriptableObject-based state machine: transition tables, states, actions and conditions, with editor tools and debugging."
+  },
+  {
+   "id": "cc.control",
+   "parent": "app:open-project-1",
+   "name": "Input, camera and interaction",
+   "kind": "group",
+   "summary": "Player input through the Input System, the Cinemachine camera, interaction with objects and visual effects."
+  },
+  {
+   "id": "cc.events",
+   "parent": "app:open-project-1",
+   "name": "Event channels and anchors",
+   "kind": "group",
+   "summary": "ScriptableObject event channels that let scenes and systems talk without references, and runtime anchors that hand over scene objects."
+  },
+  {
+   "id": "cc.world",
+   "parent": "app:open-project-1",
+   "name": "Scenes, loading and saving",
+   "kind": "group",
+   "summary": "Initialization, scene loading through Addressables, locations and paths between them, and the save system."
+  },
+  {
+   "id": "cc.gameplay",
+   "parent": "app:open-project-1",
+   "name": "Inventory, quests, dialogue and cutscenes",
+   "kind": "group",
+   "summary": "Items and recipes, quest lines and steps, dialogue data and playback, and Timeline cutscenes."
+  },
+  {
+   "id": "cc.audio",
+   "parent": "app:open-project-1",
+   "name": "Audio",
+   "kind": "group",
+   "summary": "Audio cues, configurations, the audio manager and a pool of sound emitters."
+  },
+  {
+   "id": "cc.ui",
+   "parent": "app:open-project-1",
+   "name": "UI, menus and settings",
+   "kind": "group",
+   "summary": "Menus, the HUD, inventory and dialogue screens, settings and localization."
+  },
+  {
+   "id": "cc.tools",
+   "parent": "app:open-project-1",
+   "name": "Editor tools and add-ons",
+   "kind": "group",
+   "summary": "Editor windows and helpers for designers, community whiteboxing scripts, and the vendored DOTween modules."
+  },
+  {
+   "id": "ext.data",
+   "parent": "ext",
+   "name": "Storage on the device",
+   "kind": "group",
+   "summary": "Where the game keeps its save file."
+  },
+  {
+   "id": "ext.hosting",
+   "parent": "ext",
+   "name": "Engine and packages",
+   "kind": "group",
+   "summary": "Unity and the packages the code calls."
+  },
+  {
+   "id": "ext.people",
+   "parent": "ext",
+   "name": "People",
+   "kind": "group",
+   "summary": "Who plays the game."
+  },
+  {
+   "id": "x:device-files",
+   "parent": "ext.data",
+   "name": "Persistent data folder",
+   "kind": "external",
+   "summary": "The save file the game writes under Application.persistentDataPath."
+  },
+  {
+   "id": "x:unity",
+   "parent": "ext.hosting",
+   "name": "Unity engine",
+   "kind": "external",
+   "summary": "Unity 2020.3 runs the scenes, physics, rendering and the MonoBehaviour life cycle every script hooks into."
+  },
+  {
+   "id": "x:addressables",
+   "parent": "ext.hosting",
+   "name": "Addressables",
+   "kind": "external",
+   "summary": "Unity's package for loading scenes and assets by address, which the scene loader uses."
+  },
+  {
+   "id": "x:input-system",
+   "parent": "ext.hosting",
+   "name": "Input System",
+   "kind": "external",
+   "summary": "Unity's input package; the game reads it through generated input actions."
+  },
+  {
+   "id": "x:cinemachine",
+   "parent": "ext.hosting",
+   "name": "Cinemachine",
+   "kind": "external",
+   "summary": "Unity's camera package behind the free-look camera."
+  },
+  {
+   "id": "x:localization",
+   "parent": "ext.hosting",
+   "name": "Unity Localization",
+   "kind": "external",
+   "summary": "Unity's package for localized strings and assets."
+  },
+  {
+   "id": "x:timeline",
+   "parent": "ext.hosting",
+   "name": "Timeline",
+   "kind": "external",
+   "summary": "Unity's sequencing package that plays the cutscenes."
+  },
+  {
+   "id": "x:player",
+   "parent": "ext.people",
+   "name": "Player",
+   "kind": "external",
+   "summary": "Plays the game with a gamepad or keyboard and mouse."
+  },
+  {
+   "id": "ext",
+   "parent": null,
+   "name": "Outside services and people",
+   "kind": "group",
+   "summary": "The databases, queues, providers, hosting and people the applications depend on."
+  }
+ ]
+}

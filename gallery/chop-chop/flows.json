@@ -1,0 +1,69 @@
+{
+ "flows": [
+  {
+   "id": "flow.x.talk-quest",
+   "name": "Talking to a townsperson, from the button to the reward",
+   "summary": "The interact button reaches the interaction manager, the quest system picks the dialogue, the UI shows it line by line, and finishing it can hand over an item and advance the quest.",
+   "steps": [
+    {
+     "node": "x:player",
+     "text": "The player stands next to a townsperson and presses the interact button."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/Input/InputReader.cs#InputReader.OnInteract",
+     "text": "The input reader raises InteractEvent, but only on the performed phase and only while the game state is Gameplay."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/Interaction/InteractionManager.cs#InteractionManager.OnInteractionButtonPress",
+     "text": "The interaction manager takes the first potential interaction in its list; for a Talk interaction it calls the character's step controller and switches input to the dialogue map."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/Quests/StepController.cs#StepController.InteractWithCharacter",
+     "text": "The character asks the quest manager which dialogue its actor says in the current step, or falls back to its default dialogue."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/Quests/QuestManagerSO.cs#QuestManagerSO.InteractWithCharacter",
+     "text": "The quest manager starts a quest if this actor opens one, and returns the start, completion or incomplete dialogue of the current step."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/Dialogues/DialogueManager.cs#DialogueManager.DisplayDialogueData",
+     "text": "The dialogue manager sets the game state to Dialogue and raises each line with its actor on the OpenUIDialogue channel."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/UI/UIManager.cs#UIManager.OpenUIDialogue",
+     "text": "The UI manager listens on that channel, works out whether the speaker is the protagonist and opens the dialogue panel."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/UI/Dialogue/UIDialogueManager.cs#UIDialogueManager.SetDialogue",
+     "text": "The panel shows the localized line and the speaker's name panel, hiding the choices until a line offers them."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/Quests/QuestManagerSO.cs#QuestManagerSO.EndDialogue",
+     "text": "When the last line closes, the quest manager checks the step: a give-item step needs the item, and a completion dialogue rewards an item and ends the step."
+    },
+    {
+     "node": "f:UOP1_Project/Assets/Scripts/Inventory/InventoryManager.cs#InventoryManager.AddItemStack",
+     "text": "A reward reaches the inventory manager over the RewardItem channel; the stack is added and the game is saved."
+    }
+   ]
+  }
+ ],
+ "feature": [
+  [
+   "flow.x.talk-quest",
+   "Talk to a townsperson"
+  ],
+  [
+   "flow.characters.critter-fight",
+   "A critter fight"
+  ],
+  [
+   "flow.systems.new-game",
+   "Start a new game"
+  ],
+  [
+   "flow.systems.save-load",
+   "Save and load"
+  ]
+ ]
+}

@@ -33,8 +33,9 @@ about 30 minutes by eleven agents. 2,120 boxes, 2,763 connections and four guide
 three applications, with every one of its 835 function-level boxes citing a line that matches. Its
 analysis is in [`maps/saleor/ANALYSIS.md`](maps/saleor/ANALYSIS.md).
 
-The same website link opens the **gallery**: FastAPI, the MCP Python SDK and Hono, each mapped with
-Topo at standard depth with 36 to 61 million tokens each, with their sources in [`gallery/`](gallery/).
+The same website link opens the **gallery**: FastAPI, the MCP Python SDK, Hono and Chop Chop (Unity's
+open-source game, read from its C# and its scenes and prefabs), each mapped with Topo at standard depth,
+the first three with 36 to 61 million tokens each, with their sources in [`gallery/`](gallery/).
 
 ![The Saleor example map at its top level: three applications, the outside services they use, and the connections between them](docs/saleor-overview.jpg)
 

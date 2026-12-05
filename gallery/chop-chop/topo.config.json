@@ -1,0 +1,187 @@
+{
+  "title": "open-project-1",
+  "generated": "5 December 2026",
+  "repos": [
+    {
+      "key": "app:open-project-1",
+      "name": "open-project-1",
+      "url": "https://github.com/UnityTechnologies/open-project-1",
+      "commit": "608eac98df29cd97821a6115cd52dfb9027345b1",
+      "note": "mapped from its source code (UnityTechnologies/open-project-1 main, last commit 2022-06-26)."
+    }
+  ],
+  "regions": [
+    {
+      "id": "app:open-project-1",
+      "rect": [
+        0,
+        0,
+        2600,
+        1000
+      ],
+      "hue": 262,
+      "sat": 40
+    },
+    {
+      "id": "ext",
+      "rect": [
+        0,
+        1100,
+        2600,
+        1420
+      ],
+      "hue": 212,
+      "sat": 14
+    }
+  ],
+  "apps": {
+    "app:open-project-1": {
+      "provenance": "Mapped from source \u00b7 December 2026"
+    }
+  },
+  "owners": [
+    [
+      "UOP1_Project/Assets/Scripts/Characters/StateMachine/",
+      "cc.characters"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/StateMachine/",
+      "cc.statemachine"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Characters/",
+      "cc.characters"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Input/",
+      "cc.control"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Camera/",
+      "cc.control"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Animation/",
+      "cc.control"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Interaction/",
+      "cc.control"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Effects/",
+      "cc.control"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Gameplay/",
+      "cc.characters"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Events/",
+      "cc.events"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/RuntimeAnchors/",
+      "cc.events"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/SceneManagement/",
+      "cc.world"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/SaveSystem/",
+      "cc.world"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/BaseClasses/",
+      "cc.world"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Pool/",
+      "cc.world"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Factory/",
+      "cc.world"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Audio/",
+      "cc.audio"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Inventory/",
+      "cc.gameplay"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Quests/",
+      "cc.gameplay"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Dialogues/",
+      "cc.gameplay"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Cutscenes/",
+      "cc.gameplay"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/UI/",
+      "cc.ui"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Menu/",
+      "cc.ui"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Localization/",
+      "cc.ui"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/Systems/",
+      "cc.ui"
+    ],
+    [
+      "UOP1_Project/Assets/Scripts/EditorTools/",
+      "cc.tools"
+    ],
+    [
+      "UOP1_Project/Assets/Addons/",
+      "cc.tools"
+    ],
+    [
+      "UOP1_Project/Assets/Scenes/",
+      "cc.world"
+    ],
+    [
+      "UOP1_Project/Assets/Prefabs/",
+      "cc.characters"
+    ],
+    [
+      "UOP1_Project/Assets/ScriptableObjects/",
+      "cc.events"
+    ],
+    [
+      "UOP1_Project/Assets/Shaders/",
+      "cc.tools"
+    ],
+    [
+      "UOP1_Project/",
+      "cc.world"
+    ],
+    [
+      "",
+      "cc.world"
+    ]
+  ],
+  "endpoint_fallback": {},
+  "prefix_fallback": {},
+  "area_names": {
+    "characters": "Characters, state machine and control",
+    "systems": "Systems, scenes and gameplay",
+    "ui": "UI, settings and tools"
+  },
+  "depth": "standard",
+  "vendored": [
+    "UOP1_Project/Assets/Addons/"
+  ]
+}
