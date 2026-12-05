@@ -34,7 +34,7 @@ _spec.loader.exec_module(leakscan)
 
 
 def load_rules(path):
-    raw = json.load(open(path))
+    raw = json.load(open(path, encoding="utf-8"))
     rules = []
     for entry in raw["rules"]:
         pat, rep = entry[0], entry[1]
@@ -91,7 +91,7 @@ def main():
 
     seen_ids, before_ids, written = {}, set(), []
     for f in files:
-        doc = json.load(open(f))
+        doc = json.load(open(f, encoding="utf-8"))
         for n in doc.get("nodes", []):
             before_ids.add(n["id"])
         out = walk(doc, rules)
@@ -106,7 +106,7 @@ def main():
         rel = os.path.relpath(f, a.src)
         dest = os.path.join(a.out, rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        json.dump(out, open(dest, "w"), ensure_ascii=False, indent=1)
+        json.dump(out, open(dest, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         written.append(dest)
 
     if len(seen_ids) != len(before_ids):
@@ -114,7 +114,7 @@ def main():
 
     hits = 0
     for dest in written:
-        text = open(dest).read()
+        text = open(dest, encoding="utf-8").read()
         for i, line, start, end in leakscan.find(text, leaks):
             hits += 1
             if hits <= 25:

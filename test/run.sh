@@ -15,7 +15,8 @@ step() { printf '\n== %s\n' "$1"; }
 run() { "$@" || { echo "FAILED: $*"; fail=1; }; }
 
 step "unit tests"
-run python3 -I -m unittest discover -s test -p 'test_*.py'
+# a file read or written without naming its encoding fails here, not only on Windows (whose default isn't UTF-8)
+run python3 -I -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s test -p 'test_*.py'
 
 step "leak scan"
 run python3 -I pipeline/leakscan.py

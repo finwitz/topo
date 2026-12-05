@@ -522,7 +522,7 @@ def main():
     ap.add_argument("--mirrors", metavar="PRIVATE", help="read each repository from the drift watch's mirror in PRIVATE/mirrors")
     a = ap.parse_args()
     try:
-        contracts = json.load(open(os.path.expanduser(a.contracts)))
+        contracts = json.load(open(os.path.expanduser(a.contracts), encoding="utf-8"))
         if a.mirrors:
             contracts = through_mirrors(contracts, os.path.expanduser(a.mirrors))
         report = check(contracts, strict=a.strict)
@@ -533,7 +533,7 @@ def main():
         print(f"contracts: a contract or caller lacks the key {exc}", file=sys.stderr)
         sys.exit(2)
     if a.out:
-        json.dump(report, open(a.out, "w"), indent=1)
+        json.dump(report, open(a.out, "w", encoding="utf-8"), indent=1)
     n, k = report["failures"], report["known"]
     known = f" ({k} known failure(s), reported above)" if k else ""
     print(f"\n{'all contracts hold' if not n else f'{n} contract check(s) failed'}{known}")

@@ -27,11 +27,11 @@ def git(clone, *args, binary=False):
 
 
 def load(map_dir, clones_path=None):
-    cfg = json.load(open(os.path.join(map_dir, "topo.config.json")))
+    cfg = json.load(open(os.path.join(map_dir, "topo.config.json"), encoding="utf-8"))
     clones_path = clones_path or os.path.join(map_dir, "clones.json")
     if not os.path.exists(clones_path):
         sys.exit(f"checkout: no {clones_path}; write it as {{\"<repos key>\": \"~/path/to/clone\"}}")
-    clones = {k: os.path.expanduser(v) for k, v in json.load(open(clones_path)).items()}
+    clones = {k: os.path.expanduser(v) for k, v in json.load(open(clones_path, encoding="utf-8")).items()}
     repos = []
     for r in cfg.get("repos", []):
         clone = clones.get(r["key"])

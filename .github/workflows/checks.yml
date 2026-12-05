@@ -35,3 +35,16 @@ jobs:
         env:
           TOPO_FPS_FLOOR: "0"   # a runner has no screen, so the frame rate is logged, not judged
         run: sh test/run.sh
+
+  # Windows itself, outside WSL: the unit tests only, since the other checks and the leak-guard hook
+  # are shell scripts. Git's Windows defaults stay on (CRLF checkouts), as a Windows clone has them.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests
+        run: python -I -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s test -p "test_*.py"

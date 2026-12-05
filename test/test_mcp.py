@@ -24,7 +24,7 @@ def session(calls, maps, cwd=None):
              for i, (n, a) in enumerate(calls, 2)]
     env = dict(os.environ, TOPO_MAPS=maps, HOME=maps)   # no ~/topo-maps of the machine running the tests
     r = subprocess.run([sys.executable, "-I", SERVER], input="".join(json.dumps(m) + "\n" for m in msgs),
-                       capture_output=True, text=True, env=env, cwd=cwd, timeout=60)
+                       capture_output=True, text=True, env=env, cwd=cwd, timeout=60, encoding="utf-8")
     replies = {x["id"]: x for x in map(json.loads, r.stdout.splitlines())}
     return replies
 
@@ -46,11 +46,11 @@ class Server(unittest.TestCase):
         os.makedirs(os.path.join(m, "parts"))
         Path(m, "topo.config.json").write_text(json.dumps({
             "title": "Shop", "regions": [{"id": "app:shop", "rect": [0, 0, 100, 100]}],
-            "repos": [{"key": "app:shop", "name": "Shop", "commit": "a" * 40, "url": "https://github.com/acme/shop"}]}))
-        Path(m, "clones.json").write_text(json.dumps({"app:shop": self.clone}))
+            "repos": [{"key": "app:shop", "name": "Shop", "commit": "a" * 40, "url": "https://github.com/acme/shop"}]}), encoding="utf-8")
+        Path(m, "clones.json").write_text(json.dumps({"app:shop": self.clone}), encoding="utf-8")
         Path(m, "skeleton.json").write_text(json.dumps({"nodes": [
             {"id": "app:shop", "name": "Shop", "kind": "app", "summary": "The shop."},
-            {"id": "shop.orders", "parent": "app:shop", "name": "Orders", "kind": "group", "summary": "Orders."}]}))
+            {"id": "shop.orders", "parent": "app:shop", "name": "Orders", "kind": "group", "summary": "Orders."}]}), encoding="utf-8")
         Path(m, "parts", "core.json").write_text(json.dumps({"area": "core", "nodes": [
             {"id": "f:src/orders.py", "parent": "shop.orders", "name": "Order views", "kind": "module",
              "summary": "Lists and places orders.", "paths": ["src/orders.py"]},
@@ -64,7 +64,7 @@ class Server(unittest.TestCase):
                        "label": "charges the card", "evidence": "src/orders.py:22"}],
             "flows": [{"id": "flow.core.buy", "name": "A shopper buys", "summary": "From order to charge.",
                        "steps": [{"node": "f:src/orders.py#place_order", "text": "The order is placed."},
-                                 {"node": "f:src/pay.py#charge", "text": "The card is charged."}]}]}))
+                                 {"node": "f:src/pay.py#charge", "text": "The card is charged."}]}]}), encoding="utf-8")
         self.maps = os.path.join(t, "maps")
 
     def tearDown(self):
@@ -122,10 +122,10 @@ class Server(unittest.TestCase):
         other = os.path.join(self.maps, "other")
         os.makedirs(os.path.join(other, "parts"))
         for f in ("topo.config.json", "skeleton.json"):
-            Path(other, f).write_text(Path(self.map, f).read_text())
+            Path(other, f).write_text(Path(self.map, f).read_text(encoding="utf-8"), encoding="utf-8")
         Path(other, "parts", "x.json").write_text(json.dumps({"area": "x", "nodes": [
             {"id": "f:src/x.py", "parent": "shop.orders", "name": "X", "kind": "module", "summary": "X.",
-             "paths": ["src/x.py"]}], "edges": []}))
+             "paths": ["src/x.py"]}], "edges": []}), encoding="utf-8")
         r = session([("topo_box", {"id": "f:src/pay.py#charge"}), ("topo_flow", {})], self.maps)
         box, err = answer(r[2])
         self.assertEqual(box["map"], "shop")              # the only map with that box
@@ -141,11 +141,11 @@ class Server(unittest.TestCase):
         other = os.path.join(self.maps, "other")
         os.makedirs(os.path.join(other, "parts"))
         for f in ("topo.config.json", "skeleton.json", "clones.json"):
-            Path(other, f).write_text(Path(self.map, f).read_text().replace(self.clone, os.path.join(self.t, "elsewhere")))
-        Path(other, "parts", "x.json").write_text(Path(self.map, "parts", "core.json").read_text())
+            Path(other, f).write_text(Path(self.map, f).read_text(encoding="utf-8").replace(self.clone, os.path.join(self.t, "elsewhere")), encoding="utf-8")
+        Path(other, "parts", "x.json").write_text(Path(self.map, "parts", "core.json").read_text(encoding="utf-8"), encoding="utf-8")
         env = dict(os.environ, TOPO_MAPS=self.maps, HOME=self.maps)
         p = subprocess.Popen([sys.executable, "-I", SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             text=True, env=env, cwd=self.t)
+                             text=True, env=env, cwd=self.t, encoding="utf-8")
         lines = queue.Queue()
         threading.Thread(target=lambda: [lines.put(x) for x in p.stdout], daemon=True).start()
 

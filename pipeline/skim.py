@@ -347,7 +347,7 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     nodes, edges = skim(os.path.expanduser(a.root), a.dirs, prefix=a.prefix, parent=a.parent, id_prefix=a.id_prefix)
-    json.dump({"area": a.id_prefix, "nodes": nodes, "edges": edges}, open(a.out, "w"), indent=1)
+    json.dump({"area": a.id_prefix, "nodes": nodes, "edges": edges}, open(a.out, "w", encoding="utf-8"), indent=1)
     print(f"skim: {len(nodes)} boxes, {len(edges)} imports")
 
 

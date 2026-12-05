@@ -107,7 +107,7 @@ def rules_paths(given):
 def load_blob(paths):
     blob = {"leak_scan": [], "rules": [], "allow": []}
     for p in paths:
-        raw = json.load(open(p))
+        raw = json.load(open(p, encoding="utf-8"))
         blob["leak_scan"] += raw.get("leak_scan", [])
         blob["rules"] += [r[:1] + [""] + r[2:] for r in raw.get("rules", [])]  # replacements are not needed to scan
         blob["allow"] += [tuple(a[:2]) for a in raw.get("allow", [])]

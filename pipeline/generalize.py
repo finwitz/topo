@@ -103,12 +103,12 @@ def cmd_scan(a):
         sys.exit("scan: --out is inside the shareable map folder; write the worklist to the private folder instead")
     work = []
     for p in files(a.map_dir):
-        doc = json.load(open(p))
+        doc = json.load(open(p, encoding="utf-8"))
         for key, obj, f, i in fields(doc):
             t = get(obj, f, i)
             if figure_like(t):
                 work.append({"key": key, "file": os.path.basename(p), "text": t})
-    json.dump(work, open(a.out, "w"), ensure_ascii=False, indent=1)
+    json.dump(work, open(a.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"{len(work)} fields to review -> {a.out}")
 
 
@@ -117,10 +117,10 @@ def cmd_apply(a):
         sys.exit("apply: pass --overlay PRIVATE/<map>/generalized.json")
     if inside(a.overlay, a.map_dir):
         sys.exit("apply: the overlay quotes the original figures; keep it in the private folder, not the map folder")
-    overlay = json.load(open(a.overlay))
+    overlay = json.load(open(a.overlay, encoding="utf-8"))
     used, stale, applied, already, pinned = set(), [], 0, 0, 0
     for p in files(a.map_dir):
-        doc = json.load(open(p))
+        doc = json.load(open(p, encoding="utf-8"))
         changed = False
         for key, obj, f, i in fields(doc):
             if key not in overlay:
@@ -140,9 +140,9 @@ def cmd_apply(a):
                 applied += 1
                 changed = True
         if changed:
-            json.dump(doc, open(p, "w"), ensure_ascii=False, indent=1)
+            json.dump(doc, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     if pinned:
-        json.dump(overlay, open(a.overlay, "w"), ensure_ascii=False, indent=1)
+        json.dump(overlay, open(a.overlay, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     missing = sorted(set(overlay) - used)
     print(f"applied {applied} of {len(overlay)} overlay entries ({already} already applied, {pinned} newly pinned)")
     for k in missing[:20]:
@@ -160,7 +160,7 @@ def cmd_apply(a):
 def cmd_check(a):
     left = []
     for p in files(a.map_dir):
-        doc = json.load(open(p))
+        doc = json.load(open(p, encoding="utf-8"))
         for key, obj, f, i in fields(doc):
             for s in suspicious_sentences(get(obj, f, i)):
                 left.append((key, s))

@@ -16,7 +16,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("map_dir")
 ap.add_argument("--repo", required=True)
 a = ap.parse_args()
-d = json.load(open(os.path.join(a.map_dir, "topo-data.json")))
+d = json.load(open(os.path.join(a.map_dir, "topo-data.json"), encoding="utf-8"))
 cache, ok, bad, skipped = {}, 0, [], 0
 for n in d["nodes"]:
     if not n["id"].startswith("f:") or "#" not in n["id"] or not n.get("paths"):
@@ -29,7 +29,7 @@ for n in d["nodes"]:
     path, line = m.group(1), int(m.group(2))
     if path not in cache:
         try:
-            cache[path] = open(os.path.join(a.repo, path), errors="replace").read().split("\n")
+            cache[path] = open(os.path.join(a.repo, path), errors="replace", encoding="utf-8").read().split("\n")
         except OSError:
             cache[path] = None
     lines = cache[path]

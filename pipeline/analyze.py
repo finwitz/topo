@@ -54,7 +54,7 @@ def words(text):
 
 
 def load(mdir):
-    d = json.load(open(os.path.join(mdir, "topo-data.json")))
+    d = json.load(open(os.path.join(mdir, "topo-data.json"), encoding="utf-8"))
     nodes = {n["id"]: n for n in d["nodes"]}
     kids = defaultdict(list)
     for n in d["nodes"]:
@@ -597,10 +597,10 @@ def main():
         deps = sorted({titles[key] for a_ in it["after"] for key in titles if key[:len(a_)] == tuple(a_) and titles[key][0] != k})
         P.append("**Dependencies.** " + ("; ".join(f"after item {n} ({t})" for n, t in deps) if deps else "none found in the map") + ".\n")
     plan_out = os.path.join(os.path.dirname(a.out) if a.out else a.map_dir, "BUILDOUT.md")
-    open(plan_out, "w").write("\n".join(P))
+    open(plan_out, "w", encoding="utf-8").write("\n".join(P))
 
     out = a.out or os.path.join(a.map_dir, "ANALYSIS.md")
-    open(out, "w").write("\n".join(L) + "\n")
+    open(out, "w", encoding="utf-8").write("\n".join(L) + "\n")
     print(f"wrote {out}: {len(pair)} subsystem pairs, {len(found)} findings, {len(unfinished)} unfinished parts; "
           f"{plan_out}: {len(items)} draft items")
 

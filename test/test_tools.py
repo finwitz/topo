@@ -13,11 +13,11 @@ PIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"
 
 
 def sh(cwd, *args):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=True).stdout
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=True, encoding="utf-8").stdout
 
 
 def tool(name, *args):
-    return subprocess.run([sys.executable, "-I", os.path.join(PIPE, name), *args], capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-I", os.path.join(PIPE, name), *args], capture_output=True, text=True, encoding="utf-8")
 
 
 class Repo:
@@ -31,7 +31,7 @@ class Repo:
     def write(self, path, text):
         full = os.path.join(self.root, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        Path(full).write_text(text)
+        Path(full).write_text(text, encoding="utf-8")
 
     def commit(self, msg="c"):
         sh(self.root, "git", "add", "-A")
@@ -50,12 +50,12 @@ class Tools(unittest.TestCase):
         self.map = os.path.join(self.t, "map")
         os.makedirs(os.path.join(self.map, "parts"))
         Path(self.map, "topo.config.json").write_text(json.dumps(
-            {"repos": [{"key": "app:x", "name": "X", "commit": self.base, "prefix": "app/"}]}))
-        Path(self.map, "clones.json").write_text(json.dumps({"app:x": self.repo.root}))
+            {"repos": [{"key": "app:x", "name": "X", "commit": self.base, "prefix": "app/"}]}), encoding="utf-8")
+        Path(self.map, "clones.json").write_text(json.dumps({"app:x": self.repo.root}), encoding="utf-8")
         Path(self.map, "parts", "core.json").write_text(json.dumps({"area": "core", "nodes": [
             {"id": "f:app/src/a.py#early", "paths": ["app/src/a.py:2-4"]},
             {"id": "f:app/src/a.py#late", "paths": ["app/src/a.py:15-18"]},
-            {"id": "f:app/src/b.py", "paths": ["app/src/b.py"]}], "edges": []}))
+            {"id": "f:app/src/b.py", "paths": ["app/src/b.py"]}], "edges": []}), encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -65,10 +65,10 @@ class Tools(unittest.TestCase):
         out = os.path.join(self.t, "checkout")
         r = tool("checkout.py", self.map, "--out", out)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(Path(out, "app", "src", "b.py").read_text(), "x = 1\n")
+        self.assertEqual(Path(out, "app", "src", "b.py").read_text(encoding="utf-8"), "x = 1\n")
 
     def test_drift_tells_cited_lines_from_the_rest(self):
-        text = Path(self.repo.root, "src/a.py").read_text().replace("line 3\n", "line three\n")
+        text = Path(self.repo.root, "src/a.py").read_text(encoding="utf-8").replace("line 3\n", "line three\n")
         self.repo.write("src/a.py", text)
         sh(self.repo.root, "git", "rm", "-q", "src/b.py")
         self.repo.write("src/new/c.py", "y = 1\n")
@@ -76,7 +76,7 @@ class Tools(unittest.TestCase):
         out = os.path.join(self.t, "drift.json")
         r = tool("drift.py", self.map, "--out", out, "--fail-on-drift")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        rep = json.loads(Path(out).read_text())["repos"][0]
+        rep = json.loads(Path(out).read_text(encoding="utf-8"))["repos"][0]
         reasons = {i["id"]: i["reason"] for i in rep["areas"]["core"]}
         self.assertEqual(reasons, {"f:app/src/a.py#early": "cited lines changed",
                                    "f:app/src/a.py#late": "file changed", "f:app/src/b.py": "gone"})
@@ -95,7 +95,7 @@ class Tools(unittest.TestCase):
         out = os.path.join(self.t, "routes.json")
         r = tool("routes.py", self.repo.root, "api", "--prefix", "app/", "--out", out)
         self.assertEqual(r.returncode, 0, r.stderr)
-        rows = json.loads(Path(out).read_text())
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
         self.assertIn(["GET", "/health", "app/api/main.py:4"], rows)
         self.assertIn(["POST", "/v1/items/{key}", "app/api/items.py:3"], rows)
 
@@ -151,7 +151,7 @@ class Tools(unittest.TestCase):
         out = os.path.join(self.t, "go-routes.json")
         r = tool("routes.py", self.repo.root, "srv", "--out", out)
         self.assertEqual(r.returncode, 0, r.stderr)
-        rows = json.loads(Path(out).read_text())
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
         self.assertIn(["GET", "/health", "srv/nethttp.go:3"], rows)
         self.assertIn(["POST", "/webhooks", "srv/nethttp.go:4"], rows)
         self.assertIn(["GET", "/api/v1/orders", "srv/gin_echo.go:5"], rows)
@@ -173,13 +173,13 @@ class Tools(unittest.TestCase):
                      "one": {"app": "src/", "own": ["src/"]},
                      "two": {"app": "src/", "own": ["src/b.py"]}}}
         path = os.path.join(self.t, "areas.json")
-        Path(path).write_text(json.dumps(areas))
+        Path(path).write_text(json.dumps(areas), encoding="utf-8")
         r = tool("brief.py", path)
         self.assertEqual(r.returncode, 1)
         self.assertIn("OWNED TWICE src/b.py", r.stdout)
         # two areas for two code files: more than the depth suggests, so it says so
         self.assertIn("MORE AREAS THAN SUGGESTED: 2 code areas where depth standard suggests at most 1", r.stdout)
-        brief = Path(self.t, "briefs", "one.md").read_text()
+        brief = Path(self.t, "briefs", "one.md").read_text(encoding="utf-8")
         self.assertIn("pipeline/SCHEMA.md", brief)
         self.assertNotIn("MAPPING_PLAYBOOK", brief)   # the brief stands alone: agents don't read the playbook
         self.assertIn(f"{self.map}/work/one/", brief)  # agents run at once: each keeps its scratch files apart
@@ -247,7 +247,7 @@ class DepthCheck(unittest.TestCase):
             }
             for rel, text in files.items():
                 Path(t, rel).parent.mkdir(parents=True, exist_ok=True)
-                Path(t, rel).write_text(text)
+                Path(t, rel).write_text(text, encoding="utf-8")
             self.assertEqual(depthcheck.public_defs(t), {
                 "pkg/core.py": ["Engine", "Engine.run", "start"],
                 "web/api.ts": ["fetchOrders", "Cart", "App"],
@@ -268,7 +268,7 @@ class DepthCheck(unittest.TestCase):
             # a file that defines one or two public names is mapped at symbol level by its own file box
             Path(t, "map").mkdir()
             Path(t, "map", "topo-data.json").write_text(json.dumps({"nodes": [
-                {"id": "f:web/model.ts"}, {"id": "f:pkg/core.py"}], "edges": []}))
+                {"id": "f:web/model.ts"}, {"id": "f:pkg/core.py"}], "edges": []}), encoding="utf-8")
             c = depthcheck.check(os.path.join(t, "map"), t, "standard")
             self.assertNotIn("web/model.ts", c["missing"])        # one public name: its file box counts
             self.assertIn("pkg/core.py", c["missing"])            # three: they need boxes of their own
@@ -328,7 +328,7 @@ class Depths(unittest.TestCase):
         self.tmp.cleanup()
 
     def config(self, data):
-        Path(self.cfg).write_text(json.dumps(data))
+        Path(self.cfg).write_text(json.dumps(data), encoding="utf-8")
 
     def test_a_machine_adds_its_own_depth(self):
         d = self.depths
@@ -345,7 +345,7 @@ class Depths(unittest.TestCase):
         self.assertEqual(d.resolve(stored), d.resolve("skim"))
         self.assertEqual(d.stored(d.resolve("deep")), "deep")
         shown = subprocess.run([sys.executable, "-I", os.path.join(PIPE, "depths.py"), "--show", "skim"],
-                               capture_output=True, text=True, env=dict(os.environ, TOPO_CONFIG=self.cfg))
+                               capture_output=True, text=True, env=dict(os.environ, TOPO_CONFIG=self.cfg), encoding="utf-8")
         self.assertEqual(json.loads(shown.stdout), stored)
         import depthcheck
         self.assertEqual(depthcheck.symbols_needed(100, {**d.resolve("standard"), "symbols": 0.4}), 30)
@@ -421,10 +421,10 @@ class Contracts(unittest.TestCase):
 
     def run_check(self, callers, target=None):
         target = target or {"repo": self.platform.root, "folder": "api"}
-        Path(self.contracts).write_text(json.dumps({"contracts": [{"name": "Platform", "target": target, "callers": callers}]}))
+        Path(self.contracts).write_text(json.dumps({"contracts": [{"name": "Platform", "target": target, "callers": callers}]}), encoding="utf-8")
         out = os.path.join(self.t, "report.json")
         r = tool("contracts.py", self.contracts, "--out", out)
-        report = json.loads(Path(out).read_text()) if os.path.exists(out) else None
+        report = json.loads(Path(out).read_text(encoding="utf-8")) if os.path.exists(out) else None
         return r, report
 
     def caller(self, **extra):
@@ -534,17 +534,17 @@ class Contracts(unittest.TestCase):
         mirrors = {key: os.path.join(private, "mirrors", key[4:] + ".git") for key in gone}
         for key, repo in (("app:platform", self.platform), ("app:shop", self.shop)):
             sh(self.t, "git", "clone", "-q", "--mirror", repo.root, mirrors[key])
-        Path(private, "acme-map", "clones.json").write_text(json.dumps(gone))          # clones this machine lacks
-        Path(private, "mirrors", "acme-map.clones.json").write_text(json.dumps(mirrors))
+        Path(private, "acme-map", "clones.json").write_text(json.dumps(gone), encoding="utf-8")          # clones this machine lacks
+        Path(private, "mirrors", "acme-map.clones.json").write_text(json.dumps(mirrors), encoding="utf-8")
         Path(self.contracts).write_text(json.dumps({"contracts": [{"name": "Platform",
-            "target": {"repo": gone["app:platform"], "folder": "api"}, "callers": [{**self.caller(), "repo": gone["app:shop"]}]}]}))
+            "target": {"repo": gone["app:platform"], "folder": "api"}, "callers": [{**self.caller(), "repo": gone["app:shop"]}]}]}), encoding="utf-8")
         self.assertEqual(tool("contracts.py", self.contracts).returncode, 2)
         out = os.path.join(self.t, "mirrored.json")
         r = tool("contracts.py", self.contracts, "--mirrors", private, "--out", out)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn(mirrors["app:platform"], r.stdout)
         calls = lambda rep: rep["contracts"][0]["callers"][0]["calls"]
-        self.assertEqual(calls(json.loads(Path(out).read_text())), calls(direct))   # the same checks as from the clones
+        self.assertEqual(calls(json.loads(Path(out).read_text(encoding="utf-8"))), calls(direct))   # the same checks as from the clones
 
     def test_a_caller_without_bases_is_a_bad_contract(self):
         self.write_shop()
@@ -580,7 +580,7 @@ class Skim(unittest.TestCase):
             }
             for rel, text in files.items():
                 Path(t, "app", rel).parent.mkdir(parents=True, exist_ok=True)
-                Path(t, "app", rel).write_text(text)
+                Path(t, "app", rel).write_text(text, encoding="utf-8")
             sys.path.insert(0, PIPE)
             import skim
             nodes, edges = skim.skim(os.path.join(t, "app"), ["web/src"], prefix="", parent="app:web", id_prefix="web")
@@ -611,8 +611,8 @@ class Skim(unittest.TestCase):
             # the slice validates against the files it cites, and the map builds
             m = os.path.join(t, "map")
             os.makedirs(os.path.join(m, "parts"))
-            Path(m, "topo.config.json").write_text(json.dumps({"title": "Web", "regions": [{"id": "app:web", "rect": [0, 0, 100, 100]}]}))
-            Path(m, "skeleton.json").write_text(json.dumps({"nodes": [{"id": "app:web", "name": "Web", "kind": "app", "summary": "The web client."}]}))
+            Path(m, "topo.config.json").write_text(json.dumps({"title": "Web", "regions": [{"id": "app:web", "rect": [0, 0, 100, 100]}]}), encoding="utf-8")
+            Path(m, "skeleton.json").write_text(json.dumps({"nodes": [{"id": "app:web", "name": "Web", "kind": "app", "summary": "The web client."}]}), encoding="utf-8")
             r = tool("skim.py", os.path.join(t, "app"), "web/src", "--parent", "app:web", "--id-prefix", "web",
                      "--out", os.path.join(m, "parts", "web.json"))
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -638,9 +638,9 @@ class Abbrev(unittest.TestCase):
 
     def set_abbrev(self, file, value):
         p = Path(self.m, file)
-        d = json.loads(p.read_text())
+        d = json.loads(p.read_text(encoding="utf-8"))
         d["nodes"][0]["abbrev"] = value
-        p.write_text(json.dumps(d))
+        p.write_text(json.dumps(d), encoding="utf-8")
 
     def test_good_and_bad(self):
         part = os.path.join("parts", sorted(os.listdir(os.path.join(self.m, "parts")))[0])
@@ -658,13 +658,13 @@ class Abbrev(unittest.TestCase):
 
     def test_decisions(self):
         cfg = Path(self.m, "topo.config.json")
-        base = json.loads(cfg.read_text())
-        node = json.loads(Path(self.m, "skeleton.json").read_text())["nodes"][0]["id"]
-        cfg.write_text(json.dumps({**base, "decisions": [{"title": "Keep one gateway", "node": node, "status": "agreed"}]}))
+        base = json.loads(cfg.read_text(encoding="utf-8"))
+        node = json.loads(Path(self.m, "skeleton.json").read_text(encoding="utf-8"))["nodes"][0]["id"]
+        cfg.write_text(json.dumps({**base, "decisions": [{"title": "Keep one gateway", "node": node, "status": "agreed"}]}), encoding="utf-8")
         r = tool("validate.py", self.m)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         for bad in ([{"detail": "no title"}], [{"title": "Unknown box", "node": "nowhere.at.all"}], {"title": "not a list"}):
-            cfg.write_text(json.dumps({**base, "decisions": bad}))
+            cfg.write_text(json.dumps({**base, "decisions": bad}), encoding="utf-8")
             r = tool("validate.py", self.m)
             self.assertNotEqual(r.returncode, 0, f"{bad!r} passed")
             self.assertIn("decisions", r.stdout)
@@ -679,7 +679,7 @@ class Features(unittest.TestCase):
         os.makedirs(self.m)
         self.co = os.path.join(self.m, "checkout")
         os.makedirs(os.path.join(self.co, "shop"))
-        Path(self.co, "shop", "cart.py").write_text("def add_line(): ...\n\ndef save_for_later(cart): ...\n")
+        Path(self.co, "shop", "cart.py").write_text("def add_line(): ...\n\ndef save_for_later(cart): ...\n", encoding="utf-8")
         nodes = [
             {"id": "app:shop", "kind": "app", "name": "Shop"},
             {"id": "shop.cart", "parent": "app:shop", "kind": "group", "name": "Cart", "summary": "s"},
@@ -690,7 +690,7 @@ class Features(unittest.TestCase):
             {"id": "f:shop/docs.md", "parent": "app:shop", "kind": "doc", "name": "Loyalty", "summary": "s", "source": "docs"}]
         flows = [{"id": "flow.add", "name": "Add a line", "steps": [{"node": "ep:shop POST /cart"}, {"node": "f:shop/cart.py#add_line"}]}]
         self.data = {"meta": {"title": "Shop"}, "nodes": nodes, "edges": [], "flows": flows}
-        Path(self.m, "topo-data.json").write_text(json.dumps(self.data))
+        Path(self.m, "topo-data.json").write_text(json.dumps(self.data), encoding="utf-8")
         self.doc = {"features": [
             {"id": "feat.cart", "name": "Cart", "summary": "Shoppers build a cart."},
             {"id": "feat.cart.lines", "parent": "feat.cart", "name": "Cart lines", "summary": "Add lines.",
@@ -708,7 +708,7 @@ class Features(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_check(self, doc):
-        Path(self.m, "features.json").write_text(json.dumps(doc))
+        Path(self.m, "features.json").write_text(json.dumps(doc), encoding="utf-8")
         return tool("features.py", "check", self.m)
 
     def test_a_good_tree_and_what_it_derives(self):
@@ -716,7 +716,7 @@ class Features(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("endpoints claimed by a feature: 1/1", r.stdout)
         self.assertIn("1 matched, 1 not found, 1 to check by hand, 1 out of scope", r.stdout)
-        saved = json.loads(Path(self.m, "features.json").read_text())
+        saved = json.loads(Path(self.m, "features.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["reference"]["items"][1]["found"], ["checkout/shop/cart.py:3"])
         self.assertNotIn("found", saved["reference"]["items"][2])
         sys.path.insert(0, PIPE)
@@ -759,7 +759,7 @@ class Features(unittest.TestCase):
 
     def test_brief_lists_the_map_and_the_reference(self):
         ref = Path(self.tmp.name, "roadmap.md")
-        ref.write_text("# Roadmap\n- Saved carts\n- [ ] Wishlists\n1. Gift cards\n")
+        ref.write_text("# Roadmap\n- Saved carts\n- [ ] Wishlists\n1. Gift cards\n", encoding="utf-8")
         r = tool("features.py", "brief", self.m, "--reference", str(ref))
         self.assertEqual(r.returncode, 0, r.stderr)
         for want in ("- Saved carts", "- Wishlists", "- Gift cards", "ep:shop POST /cart", "flow.add: Add a line",

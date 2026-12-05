@@ -39,7 +39,7 @@ class ReadmeCheck(unittest.TestCase):
             self.assertFalse(verdict({"pipeline/build.py"}, body)[0], body)
 
     def test_the_untouched_pull_request_template_does_not_count(self):
-        with open(os.path.join(HERE, "..", ".github", "pull_request_template.md")) as f:
+        with open(os.path.join(HERE, "..", ".github", "pull_request_template.md"), encoding="utf-8") as f:
             self.assertFalse(verdict({"pipeline/build.py"}, f.read())[0])
 
 

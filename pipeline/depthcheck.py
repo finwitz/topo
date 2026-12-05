@@ -269,7 +269,7 @@ def has_box(name, have):
 
 def code_areas(map_dir):
     try:
-        areas = json.load(open(os.path.join(map_dir, "areas.json")))["areas"].values()
+        areas = json.load(open(os.path.join(map_dir, "areas.json"), encoding="utf-8"))["areas"].values()
         return max(1, sum(1 for a in areas if a.get("kind", "code") == "code"))
     except (OSError, ValueError, KeyError):
         return 1
@@ -283,7 +283,7 @@ def map_level(map_dir):
     """The map's depth as a full level: "depth" in its topo.config.json (a name, or a depth of its own),
     else standard."""
     try:
-        with open(os.path.join(map_dir, "topo.config.json")) as f:
+        with open(os.path.join(map_dir, "topo.config.json"), encoding="utf-8") as f:
             value = json.load(f).get("depth")
     except (OSError, ValueError):
         value = None
@@ -328,7 +328,7 @@ def area_owners(map_dir):
     """[(area, [owned path prefixes], [excluded prefixes])] for the code areas in areas.json; one area
     owning everything when there is no areas file."""
     try:
-        areas = json.load(open(os.path.join(map_dir, "areas.json")))["areas"]
+        areas = json.load(open(os.path.join(map_dir, "areas.json"), encoding="utf-8"))["areas"]
     except (OSError, ValueError, KeyError):
         return [("(map)", [""], [])]
     return [(name, a.get("own", []), a.get("exclude", [])) for name, a in areas.items()
@@ -357,7 +357,7 @@ def excerpts_per_area(level=DEFAULT_LEVEL, share=1.0):
 
 def check(map_dir, checkout, level=None):
     level = as_level(level) if level else map_level(map_dir)
-    data = json.load(open(os.path.join(map_dir, "topo-data.json")))
+    data = json.load(open(os.path.join(map_dir, "topo-data.json"), encoding="utf-8"))
     ids = [n["id"] for n in data["nodes"]]
     have = boxed(ids)
     defs = public_defs(checkout)

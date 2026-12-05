@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 
 
 def main(adir):
-    d = json.load(open(os.path.join(adir, "topo-data.json")))
+    d = json.load(open(os.path.join(adir, "topo-data.json"), encoding="utf-8"))
     nodes = {n["id"]: n for n in d["nodes"]}
 
     def root(i):

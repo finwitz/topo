@@ -148,12 +148,12 @@ def check_decisions(known):
 
 
 def main(paths):
-    skel = json.load(open(SKELETON))
+    skel = json.load(open(SKELETON, encoding="utf-8"))
     skel_ids = {n["id"] for n in skel["nodes"]}
     parts = []
     for p in paths:
         try:
-            parts.append((p, json.load(open(p))))
+            parts.append((p, json.load(open(p, encoding="utf-8"))))
         except Exception as e:  # noqa: BLE001
             err(p, f"invalid JSON: {e}")
     if errors:
@@ -314,7 +314,7 @@ if __name__ == "__main__":
     REPO = os.path.abspath(a.repo) if a.repo else None
     SKELETON = os.path.join(a.map_dir, "skeleton.json")
     cfg_path = os.path.join(a.map_dir, "topo.config.json")
-    cfg = json.load(open(cfg_path)) if os.path.exists(cfg_path) else {}
+    cfg = json.load(open(cfg_path, encoding="utf-8")) if os.path.exists(cfg_path) else {}
     CFG = cfg
     EP_SERVICES = set(cfg.get("endpoint_services") or cfg.get("endpoint_fallback", {}).keys())
     PREFIX_REFS = tuple(cfg.get("prefix_fallback", {}).keys())

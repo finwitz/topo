@@ -77,7 +77,7 @@ class Map:
         if stale(folder) and glob.glob(os.path.join(folder, "parts", "*.json")):
             with tempfile.TemporaryDirectory() as t:
                 r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "build.py"), folder,
-                                    "--out", os.path.join(t, "index.html")], capture_output=True, text=True)
+                                    "--out", os.path.join(t, "index.html")], capture_output=True, text=True, encoding="utf-8")
             if r.returncode:
                 raise ToolError(f"map {self.name} doesn't build: {(r.stderr or r.stdout).strip()[-400:]}")
         data_path = os.path.join(folder, "topo-data.json")
@@ -98,7 +98,7 @@ class Map:
             self.out.setdefault(e["from"], []).append(e)
             self.into.setdefault(e["to"], []).append(e)
         try:
-            with open(os.path.join(folder, "clones.json")) as f:
+            with open(os.path.join(folder, "clones.json"), encoding="utf-8") as f:
                 self.clones = {k: os.path.expanduser(v) for k, v in json.load(f).items()}
         except (OSError, ValueError):
             self.clones = {}
@@ -142,7 +142,7 @@ class Map:
             if clone and r.get("commit") and os.path.isdir(clone):
                 try:
                     n = subprocess.run(["git", "-C", clone, "rev-list", "--count", f"{r['commit']}..HEAD"],
-                                       capture_output=True, text=True, timeout=10)
+                                       capture_output=True, text=True, timeout=10, encoding="utf-8")
                     if n.returncode == 0:
                         item["clone_commits_since"] = int(n.stdout.strip())
                 except (OSError, subprocess.TimeoutExpired, ValueError):
@@ -209,7 +209,7 @@ def here_map(folders):
     clones = {}
     for f in folders:
         try:
-            with open(os.path.join(f, "clones.json")) as fh:
+            with open(os.path.join(f, "clones.json"), encoding="utf-8") as fh:
                 clones[f] = [os.path.realpath(os.path.expanduser(v)) + os.sep for v in json.load(fh).values()]
         except (OSError, ValueError):
             continue
@@ -268,7 +268,7 @@ def tool_maps(args):
     out = []
     for f in map_folders():
         try:
-            with open(os.path.join(f, "topo.config.json")) as fh:
+            with open(os.path.join(f, "topo.config.json"), encoding="utf-8") as fh:
                 cfg = json.load(fh)
         except (OSError, ValueError):
             continue
@@ -277,7 +277,7 @@ def tool_maps(args):
                                  | {"mapped_at": (r.get("commit") or "")[:12] or None} for r in cfg.get("repos", [])],
                 "page": os.path.join(f, "dist", "index.html")}
         try:
-            with open(os.path.join(f, "clones.json")) as fh:
+            with open(os.path.join(f, "clones.json"), encoding="utf-8") as fh:
                 item["clones"] = sorted(os.path.expanduser(v) for v in json.load(fh).values())
         except (OSError, ValueError):
             pass

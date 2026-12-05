@@ -13,7 +13,7 @@ PIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"
 
 
 def sh(cwd, *args):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=True).stdout
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=True, encoding="utf-8").stdout
 
 
 def tool(name, *args, **env):
@@ -21,7 +21,7 @@ def tool(name, *args, **env):
     clean = {k: v for k, v in os.environ.items() if not k.startswith("TOPO_")}
     clean["TOPO_CONFIG"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "no-such-config.json")
     return subprocess.run([sys.executable, "-I", os.path.join(PIPE, name), *args], capture_output=True, text=True,
-                          env={**clean, **env})
+                          env={**clean, **env}, encoding="utf-8")
 
 
 def repo(root, files, remote=None):
@@ -31,7 +31,7 @@ def repo(root, files, remote=None):
     sh(root, "git", "config", "user.name", "t")
     for path, text in files.items():
         Path(root, path).parent.mkdir(parents=True, exist_ok=True)
-        Path(root, path).write_text(text)
+        Path(root, path).write_text(text, encoding="utf-8")
     sh(root, "git", "add", "-A")
     sh(root, "git", "commit", "-q", "-m", "c")
     if remote:
@@ -44,7 +44,7 @@ class InitTest(unittest.TestCase):
         self.tmp = os.path.realpath(tempfile.mkdtemp())   # git reports real paths (/private/var on macOS)
 
     def load(self, out, name):
-        return json.loads(Path(out, name).read_text())
+        return json.loads(Path(out, name).read_text(encoding="utf-8"))
 
     def test_one_repository_makes_a_map_that_builds(self):
         api = os.path.join(self.tmp, "shop-api")
@@ -54,7 +54,7 @@ class InitTest(unittest.TestCase):
             "src/orders/views.py": "def list_orders():\n    return []\n",
             "Dockerfile": "FROM python\n",
         }, remote="https://user:secret-token@github.com/acme-co/shop-api.git")
-        Path(api, "src/app.py").write_text("def main():\n    return 1\n")   # uncommitted: not mapped
+        Path(api, "src/app.py").write_text("def main():\n    return 1\n", encoding="utf-8")   # uncommitted: not mapped
         out = os.path.join(self.tmp, "map")
         r = tool("init.py", api, "--out", out)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -70,8 +70,8 @@ class InitTest(unittest.TestCase):
         self.assertEqual(skel[0]["summary"], "Shop API serves the catalog and checkout over HTTP.")
         self.assertEqual(self.load(out, "clones.json"), {"app:shop-api": api})
         # the checkout is the commit, not the working tree
-        self.assertEqual(Path(out, "checkout/src/app.py").read_text(), "def main():\n    pass\n")
-        orient = Path(out, "ORIENT.md").read_text()
+        self.assertEqual(Path(out, "checkout/src/app.py").read_text(encoding="utf-8"), "def main():\n    pass\n")
+        orient = Path(out, "ORIENT.md").read_text(encoding="utf-8")
         for text in ("`src/` 2", "`Dockerfile`", "`src/app.py`", "Suggested mapping agents:** 1",
                      "**Depth:** standard", "2 public definitions"):
             self.assertIn(text, orient)
@@ -94,7 +94,7 @@ class InitTest(unittest.TestCase):
             "edges": [{"from": "f:src/app.py#main", "to": "f:src/orders/views.py#list_orders", "kind": "calls",
                        "label": "lists the orders", "evidence": "src/app.py:1"}]}
         os.makedirs(os.path.join(out, "slices"))
-        Path(out, "slices/api.json").write_text(json.dumps(slice_))
+        Path(out, "slices/api.json").write_text(json.dumps(slice_), encoding="utf-8")
         f = tool("finish.py", out, "--merge")
         self.assertEqual(f.returncode, 0, f.stdout + f.stderr)
         self.assertTrue(os.path.exists(os.path.join(out, "parts", "api.json")))
@@ -105,7 +105,7 @@ class InitTest(unittest.TestCase):
 
         # the merge step's edits in parts/ survive another merge; a symbol citing the wrong line fails
         slice_["nodes"][1]["paths"] = ["src/app.py:1"]
-        Path(out, "parts/api.json").write_text(json.dumps(slice_))
+        Path(out, "parts/api.json").write_text(json.dumps(slice_), encoding="utf-8")
         f = tool("finish.py", out, "--merge", "--no-analyze")
         self.assertIn("kept parts/api.json", f.stdout)
         self.assertEqual(f.returncode, 1)
@@ -115,7 +115,7 @@ class InitTest(unittest.TestCase):
         del slice_["nodes"][2]
         slice_["edges"] = []
         slice_["nodes"][1]["paths"] = ["src/orders/views.py:1-2"]
-        Path(out, "parts/api.json").write_text(json.dumps(slice_))
+        Path(out, "parts/api.json").write_text(json.dumps(slice_), encoding="utf-8")
         f = tool("finish.py", out, "--no-analyze")
         self.assertEqual(f.returncode, 1)
         self.assertIn("public definitions with a box: 1/2 (50%)", f.stdout)
@@ -125,16 +125,16 @@ class InitTest(unittest.TestCase):
         good = dict(slice_, nodes=slice_["nodes"] + [
             {"id": "f:src/app.py#main", "parent": "app:shop-api", "name": "main", "kind": "function",
              "summary": "Starts the app.", "paths": ["src/app.py:1-2"], "code": "def main():\n    pass"}])
-        Path(out, "slices/api.json").write_text(json.dumps(good))
+        Path(out, "slices/api.json").write_text(json.dumps(good), encoding="utf-8")
         later = os.path.getmtime(os.path.join(out, "parts/api.json")) + 5
         os.utime(os.path.join(out, "slices/api.json"), (later, later))
         f = tool("finish.py", out, "--merge", "--no-analyze")
         self.assertIn("updated parts/api.json", f.stdout)
         self.assertTrue(os.path.exists(os.path.join(out, ".merge-backup", "api.json")))
-        self.assertEqual(json.loads(Path(out, "parts/api.json").read_text()), good)
+        self.assertEqual(json.loads(Path(out, "parts/api.json").read_text(encoding="utf-8")), good)
 
         # a slice that doesn't validate stops before the build
-        Path(out, "parts/api.json").write_text(json.dumps({"area": "api", "nodes": [{"id": "f:src/nowhere.py"}]}))
+        Path(out, "parts/api.json").write_text(json.dumps({"area": "api", "nodes": [{"id": "f:src/nowhere.py"}]}), encoding="utf-8")
         f = tool("finish.py", out)
         self.assertEqual(f.returncode, 1)
         self.assertIn("validation failed", f.stdout)
@@ -150,19 +150,19 @@ class InitTest(unittest.TestCase):
         out = os.path.join(self.tmp, "deep")
         self.assertEqual(tool("init.py", api, "--out", out, TOPO_DEPTH="deep").returncode, 0)
         self.assertEqual(self.load(out, "topo.config.json")["depth"], "deep")
-        self.assertIn("one per area of about 100 public definitions", Path(out, "ORIENT.md").read_text())
+        self.assertIn("one per area of about 100 public definitions", Path(out, "ORIENT.md").read_text(encoding="utf-8"))
         out = os.path.join(self.tmp, "overview")
         self.assertEqual(tool("init.py", api, "--out", out, "--depth", "overview", TOPO_DEPTH="deep").returncode, 0)
         self.assertEqual(self.load(out, "topo.config.json")["depth"], "overview")
         # a depth of the machine's own goes into the map in full
         cfg = os.path.join(self.tmp, "config.json")
-        Path(cfg).write_text(json.dumps({"depths": {"review": {"symbols": 0.4, "about": "main functions"}}}))
+        Path(cfg).write_text(json.dumps({"depths": {"review": {"symbols": 0.4, "about": "main functions"}}}), encoding="utf-8")
         out = os.path.join(self.tmp, "review")
         r = tool("init.py", api, "--out", out, "--depth", "review", TOPO_CONFIG=cfg)
         self.assertEqual(r.returncode, 0, r.stderr)
         kept = self.load(out, "topo.config.json")["depth"]
         self.assertEqual((kept["name"], kept["symbols"], kept["cap"]), ("review", 0.4, 75))
-        self.assertIn("**Depth:** review: main functions", Path(out, "ORIENT.md").read_text())
+        self.assertIn("**Depth:** review: main functions", Path(out, "ORIENT.md").read_text(encoding="utf-8"))
         r = tool("init.py", api, "--out", os.path.join(self.tmp, "x"), "--depth", "bottomless")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not one of overview, standard, deep", r.stderr)

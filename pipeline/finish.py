@@ -39,7 +39,7 @@ SYMCHECK_FLOOR = 0.98
 
 
 def run(tool, *args):
-    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, tool), *args], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, tool), *args], capture_output=True, text=True, encoding="utf-8")
     out = (r.stdout + r.stderr).strip()
     print(f"\n== {tool[:-3]}\n{out}" if out else f"\n== {tool[:-3]}: no output")
     return r.returncode, out
@@ -48,7 +48,7 @@ def run(tool, *args):
 def slices_folder(map_dir):
     areas = os.path.join(map_dir, "areas.json")
     if os.path.exists(areas):
-        s = json.load(open(areas)).get("slices")
+        s = json.load(open(areas, encoding="utf-8")).get("slices")
         if s:
             return os.path.expanduser(s)
     return os.path.join(map_dir, "slices")

@@ -55,7 +55,7 @@ HUES = [262, 189, 38, 140, 330, 20, 100, 290, 60, 170]
 
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True, encoding="utf-8").stdout.strip()
 
 
 def slug(text):
@@ -248,7 +248,7 @@ def main():
             top = os.path.join(out, "clones", key[4:])
             if not os.path.isdir(top):
                 print(f"  cloning {spec} (shallow) -> {top}")
-                r = subprocess.run(["git", "clone", "--quiet", "--depth", "1", spec, top], capture_output=True, text=True)
+                r = subprocess.run(["git", "clone", "--quiet", "--depth", "1", spec, top], capture_output=True, text=True, encoding="utf-8")
                 if r.returncode:
                     sys.exit(f"init: could not clone {spec}: {r.stderr.strip()}")
         commit = git(top, "rev-parse", "HEAD")
@@ -273,7 +273,7 @@ def main():
         for r in repos:
             r["prefix"] = r["key"][4:] + "/"
 
-    json.dump(clones, open(os.path.join(out, "clones.json"), "w"), indent=1)
+    json.dump(clones, open(os.path.join(out, "clones.json"), "w", encoding="utf-8"), indent=1)
     month = datetime.date.today().strftime("%B %Y")
     import depths
     try:
@@ -292,18 +292,18 @@ def main():
         "area_names": {},
         "depth": depths.stored(level),
     }
-    json.dump(config, open(os.path.join(out, "topo.config.json"), "w"), indent=1, ensure_ascii=False)
+    json.dump(config, open(os.path.join(out, "topo.config.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
 
     checkout = os.path.join(out, "checkout")
     r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "checkout.py"), out, "--out", checkout],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     if r.returncode:
         os.remove(os.path.join(out, "topo.config.json"))
         sys.exit(f"init: checkout failed: {r.stderr.strip() or r.stdout.strip()}")
 
     surveys = [survey(os.path.join(checkout, r.get("prefix", "").rstrip("/"))) for r in repos]
     config["regions"] = layout(repos, surveys)
-    json.dump(config, open(os.path.join(out, "topo.config.json"), "w"), indent=1, ensure_ascii=False)
+    json.dump(config, open(os.path.join(out, "topo.config.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     nodes = []
     for r, s in zip(repos, surveys):
         summary = first_sentence(os.path.join(checkout, r.get("prefix", "").rstrip("/")))
@@ -314,12 +314,12 @@ def main():
         nodes.append(node)
     nodes.append({"id": "ext", "parent": None, "name": "Outside services and people", "kind": "group",
                   "summary": "The databases, queues, providers, hosting and people the applications depend on."})
-    json.dump({"nodes": nodes}, open(os.path.join(out, "skeleton.json"), "w"), indent=1, ensure_ascii=False)
+    json.dump({"nodes": nodes}, open(os.path.join(out, "skeleton.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     os.makedirs(os.path.join(out, "parts"), exist_ok=True)
     total = sum(s["code"] for s in surveys)
     import depthcheck   # imported here: it reads this module's VENDORED
     defs = sum(len(v) for v in depthcheck.public_defs(checkout).values())
-    open(os.path.join(out, "ORIENT.md"), "w").write(orient(repos, surveys, total, level, defs))
+    open(os.path.join(out, "ORIENT.md"), "w", encoding="utf-8").write(orient(repos, surveys, total, level, defs))
 
     for r, s in zip(repos, surveys):
         print(f"  {r['key']:24} {r['commit'][:12]}  {s['code']:,} code files" + (f"  {r['url'][8:]}" if r["url"] else ""))

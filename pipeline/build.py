@@ -58,12 +58,12 @@ def main():
     a = ap.parse_args()
     adir = a.map_dir
     out_page = a.out or os.path.join(adir, "dist", "index.html")
-    cfg = json.load(open(os.path.join(adir, "topo.config.json")))
+    cfg = json.load(open(os.path.join(adir, "topo.config.json"), encoding="utf-8"))
     log, notes = Counter(), defaultdict(list)
 
-    skel = json.load(open(os.path.join(adir, "skeleton.json")))
+    skel = json.load(open(os.path.join(adir, "skeleton.json"), encoding="utf-8"))
     parts = sorted(glob.glob(os.path.join(adir, "parts", "*.json")))
-    docs = [("skeleton", skel)] + [(os.path.basename(p), json.load(open(p))) for p in parts]
+    docs = [("skeleton", skel)] + [(os.path.basename(p), json.load(open(p, encoding="utf-8"))) for p in parts]
 
     nodes, order = {}, []
     for name, doc in docs:
@@ -189,10 +189,10 @@ def main():
     flow_docs = list(docs)
     fp = os.path.join(adir, "flows.json")
     if os.path.exists(fp):
-        flow_docs.append(("flows.json", json.load(open(fp))))
+        flow_docs.append(("flows.json", json.load(open(fp, encoding="utf-8"))))
     feature = cfg.get("featured_flows") or []
     if os.path.exists(fp):
-        feature = feature or json.load(open(fp)).get("feature", [])
+        feature = feature or json.load(open(fp, encoding="utf-8")).get("feature", [])
     feat = {fid: (i, short) for i, (fid, short) in enumerate(feature)}
     area_names = cfg.get("area_names", {})
     flows = []
@@ -234,7 +234,7 @@ def main():
         meta["decisions"] = cfg["decisions"]
     views = cfg.get("views") or []
     if a.views:
-        v = json.load(open(a.views))
+        v = json.load(open(a.views, encoding="utf-8"))
         views = v.get("views", []) if isinstance(v, dict) else v
     if views:
         here = os.path.basename(out_page)
@@ -242,14 +242,14 @@ def main():
     data = {"meta": meta, "nodes": [nodes[i] for i in order], "edges": edges, "flows": flows}
     ftp = os.path.join(adir, "features.json")
     if os.path.exists(ftp):
-        data.update(feature_tree.embed(data, json.load(open(ftp))))
-    json.dump(data, open(os.path.join(adir, "topo-data.json"), "w"), ensure_ascii=False, indent=1)
+        data.update(feature_tree.embed(data, json.load(open(ftp, encoding="utf-8"))))
+    json.dump(data, open(os.path.join(adir, "topo-data.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
-    tpl = fill_shell(open(a.template).read())
+    tpl = fill_shell(open(a.template, encoding="utf-8").read())
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     page = tpl.replace("__TOPO_TITLE__", html.escape(meta["title"])).replace("/*__TOPO_DATA__*/", blob)
     os.makedirs(os.path.dirname(out_page), exist_ok=True)
-    open(out_page, "w").write(page)
+    open(out_page, "w", encoding="utf-8").write(page)
 
     print(f"parts: {len(parts)}  nodes: {len(order)}  edges: {len(edges)}  flows: {len(flows)} "
           f"({sum(1 for f in flows if f.get('featured'))} featured)")

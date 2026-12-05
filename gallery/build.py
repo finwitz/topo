@@ -29,7 +29,7 @@ EXAMPLE = os.path.join(ROOT, "maps", "saleor")
 
 def build(folder):
     r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "pipeline", "build.py"), folder],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     if r.returncode:
         sys.exit(f"gallery: {folder} doesn't build: {r.stderr.strip()[-400:]}")
     with open(os.path.join(folder, "topo-data.json"), encoding="utf-8") as f:

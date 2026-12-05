@@ -21,13 +21,13 @@ def main():
     ap.add_argument("--family", help="only references starting with this, e.g. ep: or FLOWSTEP")
     ap.add_argument("--limit", type=int, default=25)
     a = ap.parse_args()
-    parts = {os.path.basename(f): json.load(open(f)) for f in sorted(glob.glob(os.path.join(a.map_dir, "parts", "*.json")))}
+    parts = {os.path.basename(f): json.load(open(f, encoding="utf-8")) for f in sorted(glob.glob(os.path.join(a.map_dir, "parts", "*.json")))}
     if not parts:
         sys.exit(f"refs: no slices in {os.path.join(a.map_dir, 'parts')}; copy them there first")
-    skeleton = json.load(open(os.path.join(a.map_dir, "skeleton.json")))
+    skeleton = json.load(open(os.path.join(a.map_dir, "skeleton.json"), encoding="utf-8"))
     ids = {n["id"] for n in skeleton["nodes"]} | {n["id"] for d in parts.values() for n in d["nodes"]}
     flows_path = os.path.join(a.map_dir, "flows.json")
-    docs = list(parts.items()) + ([("flows.json", json.load(open(flows_path)))] if os.path.exists(flows_path) else [])
+    docs = list(parts.items()) + ([("flows.json", json.load(open(flows_path, encoding="utf-8")))] if os.path.exists(flows_path) else [])
     missing = defaultdict(Counter)
     for name, d in docs:
         for e in d.get("edges", []):

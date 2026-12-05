@@ -61,7 +61,7 @@ class Allow(unittest.TestCase):
             paths = []
             for k, allow in enumerate([[["NOTICE", "northwind traders"]], []]):
                 p = os.path.join(d, f"r{k}.json")
-                json.dump({"leak_scan": ["northwind traders"], "allow": allow}, open(p, "w"))
+                json.dump({"leak_scan": ["northwind traders"], "allow": allow}, open(p, "w", encoding="utf-8"))
                 paths.append(p)
             self.assertEqual(leakscan.load_blob(paths)["allow"], [("NOTICE", "northwind traders")])
 
@@ -91,7 +91,7 @@ class Staged(unittest.TestCase):
         env = {"PATH": os.environ["PATH"], "HOME": home, "TOPO_SCAN_ROOT": root, "TOPO_SCAN_TARGETS": ""}
         if rules:
             env["TOPO_RULES"] = rules
-        return subprocess.run([sys.executable, "-I", leakscan.__file__, "--staged"], env=env, capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-I", leakscan.__file__, "--staged"], env=env, capture_output=True, text=True, encoding="utf-8")
 
     def test_map_files_need_the_rules(self):
         import json
@@ -102,18 +102,18 @@ class Staged(unittest.TestCase):
             os.makedirs(os.path.join(root, "maps", "x"))
             os.makedirs(home)
             subprocess.run(["git", "init", "-q", root], check=True)
-            with open(os.path.join(root, "README.md"), "w") as f:
+            with open(os.path.join(root, "README.md"), "w", encoding="utf-8") as f:
                 f.write("hello\n")
             subprocess.run(["git", "-C", root, "add", "README.md"], check=True)
             self.assertEqual(self.run_hook(root, home).returncode, 0)   # no map files: nothing to hold back
-            with open(os.path.join(root, "maps", "x", "flows.json"), "w") as f:
+            with open(os.path.join(root, "maps", "x", "flows.json"), "w", encoding="utf-8") as f:
                 f.write("{}\n")
             subprocess.run(["git", "-C", root, "add", "-A"], check=True)
             r = self.run_hook(root, home)
             self.assertEqual(r.returncode, 1)
             self.assertIn("changes 1 map file", r.stdout)
             rules = os.path.join(d, "rules.json")
-            with open(rules, "w") as f:
+            with open(rules, "w", encoding="utf-8") as f:
                 json.dump({"leak_scan": ["northwind traders"]}, f)
             self.assertEqual(self.run_hook(root, home, rules).returncode, 0, self.run_hook(root, home, rules).stdout)
 
@@ -135,20 +135,20 @@ class PrivateFolder(unittest.TestCase):
     def scan(self, path, **extra):
         import subprocess
         import sys
-        return subprocess.run([sys.executable, "-I", leakscan.__file__, path], env=self.env(**extra), capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-I", leakscan.__file__, path], env=self.env(**extra), capture_output=True, text=True, encoding="utf-8")
 
     def settings(self, *args, **extra):
         import subprocess
         import sys
         tool = os.path.join(os.path.dirname(leakscan.__file__), "settings.py")
-        return subprocess.run([sys.executable, "-I", tool, *args], env=self.env(**extra), capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-I", tool, *args], env=self.env(**extra), capture_output=True, text=True, encoding="utf-8")
 
     def test_the_depth_of_new_maps(self):
         self.assertIn("depth of new maps: standard (not chosen yet)", self.settings().stdout)
         # saving it keeps the file's other settings
         self.write(os.path.join(self.home, ".config", "topo", "config.json"), '{"private": "~/p"}')
         self.assertEqual(self.settings("--set-depth", "overview").returncode, 0)
-        with open(os.path.join(self.home, ".config", "topo", "config.json")) as f:
+        with open(os.path.join(self.home, ".config", "topo", "config.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f), {"private": "~/p", "depth": "overview"})
         self.assertIn("depth of new maps: overview (from ", self.settings().stdout)
         self.assertNotEqual(self.settings("--set-depth", "bottomless").returncode, 0)
@@ -162,7 +162,7 @@ class PrivateFolder(unittest.TestCase):
 
     def write(self, path, text):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         return path
 

@@ -27,7 +27,7 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def git(clone, *args):
-    return subprocess.run(["git", "-C", clone, *args], capture_output=True, check=True, text=True).stdout
+    return subprocess.run(["git", "-C", clone, *args], capture_output=True, check=True, text=True, encoding="utf-8").stdout
 
 
 def changed_lines(clone, base, head, path):
@@ -56,17 +56,17 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--fail-on-drift", action="store_true")
     a = ap.parse_args()
-    cfg = json.load(open(os.path.join(a.map_dir, "topo.config.json")))
+    cfg = json.load(open(os.path.join(a.map_dir, "topo.config.json"), encoding="utf-8"))
     clones_path = a.clones or os.path.join(a.map_dir, "clones.json")
     if not os.path.exists(clones_path):
         sys.exit(f"drift: no {clones_path}; write it as {{\"<repos key>\": \"~/path/to/clone\"}}")
-    clones = {k: os.path.expanduser(v) for k, v in json.load(open(clones_path)).items()}
+    clones = {k: os.path.expanduser(v) for k, v in json.load(open(clones_path, encoding="utf-8")).items()}
 
     # every cited path, with the slice that cites it
     cites = defaultdict(list)
     for part in sorted(glob.glob(os.path.join(a.map_dir, "parts", "*.json"))):
-        area = json.load(open(part)).get("area", os.path.basename(part))
-        for n in json.load(open(part))["nodes"]:
+        area = json.load(open(part, encoding="utf-8")).get("area", os.path.basename(part))
+        for n in json.load(open(part, encoding="utf-8"))["nodes"]:
             for spec in n.get("paths") or []:
                 f, rng = cited(spec)
                 cites[f].append((n["id"], area, rng))
@@ -126,7 +126,7 @@ def main():
             top = sorted(rep["uncovered"].items(), key=lambda kv: -kv[1])[:6]
             print("   new files no box cites: " + ", ".join(f"{d} ({c})" for d, c in top))
     if a.out:
-        json.dump(report, open(a.out, "w"), indent=1, default=dict)
+        json.dump(report, open(a.out, "w", encoding="utf-8"), indent=1, default=dict)
         print(f"\nworklist: {a.out}")
     if not drifted:
         print("\nno drift: every mapped repository is at its mapped commit")

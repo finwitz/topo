@@ -156,7 +156,7 @@ def main():
         rows = [(m, p, a.prefix + loc if not loc.startswith(a.prefix) else loc) for m, p, loc in rows]
     print(f"{len(rows)} routes in {len({r[2].split(':')[0] for r in rows})} files")
     if a.out:
-        json.dump(rows, open(a.out, "w"), indent=0)
+        json.dump(rows, open(a.out, "w", encoding="utf-8"), indent=0)
     else:
         for m, p, loc in rows:
             print(f"  {m:6} {p:50} {loc}")

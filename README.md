@@ -43,8 +43,9 @@ Topo at standard depth with 36 to 61 million tokens each, with their sources in 
 You need git, Python 3.10 or later (the standard library only) and a coding agent:
 [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) or Codex as a plugin, or any agent
 that can read files and run commands (see [Other agents](#other-agents)), on macOS or Linux. On Windows, run
-it inside [WSL](https://learn.microsoft.com/windows/wsl/install): the mapping scripts use only Python
-and git, but the checks and the leak-guard hook are shell scripts, and Windows itself is untested.
+it inside [WSL](https://learn.microsoft.com/windows/wsl/install). The mapping scripts use only Python
+and git, and their unit tests pass on Windows itself in CI, but mapping there is untried, and the checks
+(`test/run.sh`) and the leak-guard hook are shell scripts.
 Topo installs as a Claude Code plugin. Clone this repository once, then add it as a plugin
 marketplace and install the plugin from it:
 

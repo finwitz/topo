@@ -225,12 +225,12 @@ def main():
         return
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    cfg = json.load(open(sys.argv[1]))
+    cfg = json.load(open(sys.argv[1], encoding="utf-8"))
     for k in ("map", "checkout", "out", "slices"):
         cfg[k] = os.path.expanduser(cfg[k])
     os.makedirs(cfg["out"], exist_ok=True)
     os.makedirs(cfg["slices"], exist_ok=True)
-    routes = {s: json.load(open(os.path.expanduser(p))) for s, p in cfg.get("routes", {}).items()}
+    routes = {s: json.load(open(os.path.expanduser(p), encoding="utf-8")) for s, p in cfg.get("routes", {}).items()}
     code = {n: a for n, a in cfg["areas"].items() if a.get("kind", "code") == "code"}
     apps = sorted({a.get("app", "") for a in code.values()})
     every = sorted(f for app in apps for f in files_under(cfg["checkout"], app))
@@ -277,7 +277,7 @@ def main():
         else:
             text = engagement_brief(n, a, cfg)
         path = os.path.join(cfg["out"], f"{n}.md")
-        open(path, "w").write(text)
+        open(path, "w", encoding="utf-8").write(text)
         print(f"  {n:24} {len(owned.get(n, [])):5} files  -> {path}")
     sys.exit(1 if problems else 0)
 
