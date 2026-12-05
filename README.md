@@ -223,7 +223,9 @@ is how it knows under Codex), else the folder the client started it in. It needs
 - **Insights.** The strongest coupling between subsystems, the most depended-on parts, unfinished work
   with the most dependents, and build status by subsystem.
 - **Stack, search, boundaries and export.** Every outside service and technology, search with `/`,
-  what the map covers and where its risk is, and PNG export of any view.
+  what the map covers and where its risk is, and export of any view: a PNG image, or an SVG drawing of
+  its boxes, labels and connections (`export svg` in the search field) that stays sharp in slides and
+  can be edited.
 - **One file.** Each map is a single HTML page: d3 comes from cdnjs and fonts from Google Fonts,
   everything else is inline. Light and dark themes and a phone layout.
 

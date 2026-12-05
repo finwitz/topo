@@ -185,7 +185,52 @@ const LAUNCH_SKIP_CODE = 77;
     await page.evaluate(() => window.__topo.select(null));
     const png = await page.evaluate(() => window.__topo.exportBlob());
     if (!png || png.type !== 'image/png' || png.size < 5000) problems.push(`PNG export: ${JSON.stringify(png)}`);
-    console.log(`boundaries, replay, commands, export: ${problems.length ? 'FAILED ' + problems.join(' | ') : `ok (${png.name}, ${Math.round(png.size / 1024)} KB)`}`);
+    // the SVG export: the command saves a .svg, which parses, has the view's size, names the boxes in view
+    // and opens as an image
+    const download = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await page.keyboard.press('/'); await page.keyboard.type('export svg'); await page.keyboard.press('Enter');
+    const saved = await download;
+    if (!saved || !saved.suggestedFilename().endsWith('.svg')) problems.push(`the command "export svg" saved ${saved ? saved.suggestedFilename() : 'nothing'}`);
+    const svg = await page.evaluate(async () => {
+      const text = window.__topo.exportSvg(), doc = new DOMParser().parseFromString(text, 'image/svg+xml'), root = doc.documentElement;
+      const words = [...doc.querySelectorAll('text')].map(t => t.textContent.toLowerCase()).join('\n');
+      const roots = window.__topo.NODES.filter(n => !n.parent || n.depth === 0).map(n => n.name);
+      const img = new Image(), loaded = new Promise(res => { img.onload = () => res(img.naturalWidth); img.onerror = () => res(0); });
+      img.src = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+      const st = window.__topo.state();
+      return { size: text.length, ok: root.nodeName === 'svg' && !doc.querySelector('parsererror'), w: +root.getAttribute('width'), h: +root.getAttribute('height'),
+               view: [st.w, st.h], texts: doc.querySelectorAll('text').length, named: roots.filter(r => words.includes(r.toLowerCase())).length, width: await loaded };
+    });
+    if (!svg.ok || svg.w !== svg.view[0] || svg.h !== svg.view[1] || svg.texts < 10 || !svg.named || !svg.width) problems.push(`SVG export: ${JSON.stringify(svg)}`);
+    // the recorder draws what the canvas draws: the same shapes both ways, compared pixel by pixel (text is
+    // left out, since its anti-aliasing differs)
+    const px = await page.evaluate(async () => {
+      const T = window.__topo, W = 400, H = 220, D = devicePixelRatio;
+      const draw = c => {
+        c.setTransform(D, 0, 0, D, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+        c.fillStyle = 'hsl(200 60% 50%)'; c.beginPath(); c.roundRect(20, 20, 120, 70, 14); c.fill();
+        c.strokeStyle = 'rgba(200,0,0,.8)'; c.lineWidth = 3; c.beginPath(); c.moveTo(170, 30); c.arcTo(260, 30, 260, 100, 25); c.lineTo(260, 100); c.stroke();
+        c.fillStyle = '#2a2'; c.beginPath(); c.arc(330, 60, 30, 0.3, 2.5); c.lineTo(330, 60); c.closePath(); c.fill();
+        c.beginPath(); c.arc(330, 60, 12, 0, Math.PI * 2, true); c.fillStyle = '#222'; c.fill();
+        c.save(); c.beginPath(); c.rect(20, 120, 60, 60); c.clip(); c.fillStyle = '#e80'; c.beginPath(); c.arc(80, 180, 45, 0, 7); c.fill(); c.restore();
+        const g = c.createLinearGradient(100, 150, 260, 150); g.addColorStop(0, 'rgba(0,0,200,1)'); g.addColorStop(1, 'rgba(0,0,200,0)');
+        c.strokeStyle = g; c.lineWidth = 8; c.beginPath(); c.moveTo(100, 150); c.quadraticCurveTo(180, 110, 260, 150); c.stroke();
+        c.setLineDash([6, 4]); c.strokeStyle = '#555'; c.lineWidth = 2; c.beginPath(); c.moveTo(100, 190); c.lineTo(260, 190); c.stroke(); c.setLineDash([]);
+        c.save(); c.translate(300, 160); c.rotate(0.4); c.fillStyle = T.hatchPattern(); c.fillRect(0, 0, 70, 40); c.restore();
+        c.globalAlpha = 0.5; c.fillStyle = '#000'; c.fillRect(290, 200, 90, 15); c.globalAlpha = 1;
+      };
+      const canvas = () => { const c = document.createElement('canvas'); c.width = W * D; c.height = H * D; return c.getContext('2d'); };
+      const real = canvas(); draw(real);
+      const rec = new T.SvgContext(real); draw(rec);
+      const text = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs>${rec.defs.join('')}</defs>${rec.out.join('')}</svg>`;
+      const img = new Image(); await new Promise(res => { img.onload = res; img.onerror = res; img.src = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })); });
+      const back = canvas(); back.drawImage(img, 0, 0, W * D, H * D);
+      const a = real.getImageData(0, 0, W * D, H * D).data, b = back.getImageData(0, 0, W * D, H * D).data;
+      let off = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90) off++;
+      return off / (a.length / 4);
+    });
+    if (!(px < 0.005)) problems.push(`the SVG recorder draws differently from the canvas: ${(px * 100).toFixed(2)}% of pixels`);
+    console.log(`boundaries, replay, commands, export: ${problems.length ? 'FAILED ' + problems.join(' | ') : `ok (${png.name}, ${Math.round(png.size / 1024)} KB; svg ${svg.texts} labels, ${Math.round(svg.size / 1024)} KB)`}`);
     if (problems.length) failed = true;
     await ctx.close();
   }
