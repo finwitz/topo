@@ -1,0 +1,130 @@
+{
+ "title": "Miniflux",
+ "generated": "5 December 2026",
+ "repos": [
+  {
+   "key": "app:v2",
+   "name": "v2",
+   "url": "https://github.com/miniflux/v2",
+   "commit": "f18d09dd98e4b0b9aaea09d6edb87b00b7e75120",
+   "note": "mapped from its source code (miniflux/v2 main, last commit 2026-12-04)."
+  }
+ ],
+ "regions": [
+  {
+   "id": "app:v2",
+   "rect": [
+    0,
+    0,
+    2600,
+    1000
+   ],
+   "hue": 262,
+   "sat": 40
+  },
+  {
+   "id": "ext",
+   "rect": [
+    0,
+    1100,
+    2600,
+    1420
+   ],
+   "hue": 212,
+   "sat": 14
+  }
+ ],
+ "apps": {
+  "app:v2": {
+   "provenance": "Mapped from source \u00b7 December 2026"
+  }
+ },
+ "owners": [
+  [
+   "internal/http/",
+   "mf.server"
+  ],
+  [
+   "internal/ui/",
+   "mf.web"
+  ],
+  [
+   "internal/template/",
+   "mf.web"
+  ],
+  [
+   "internal/locale/",
+   "mf.web"
+  ],
+  [
+   "internal/mediaproxy/",
+   "mf.web"
+  ],
+  [
+   "internal/api/",
+   "mf.apis"
+  ],
+  [
+   "internal/fever/",
+   "mf.apis"
+  ],
+  [
+   "internal/googlereader/",
+   "mf.apis"
+  ],
+  [
+   "client/",
+   "mf.apis"
+  ],
+  [
+   "internal/validator/",
+   "mf.apis"
+  ],
+  [
+   "internal/oauth2/",
+   "mf.accounts"
+  ],
+  [
+   "internal/reader/",
+   "mf.reader"
+  ],
+  [
+   "internal/integration/",
+   "mf.integrations"
+  ],
+  [
+   "internal/storage/",
+   "mf.storage"
+  ],
+  [
+   "internal/model/",
+   "mf.storage"
+  ],
+  [
+   "internal/database/",
+   "mf.storage"
+  ],
+  [
+   "internal/",
+   "mf.core"
+  ],
+  [
+   "",
+   "mf.core"
+  ]
+ ],
+ "endpoint_fallback": {
+  "miniflux": [
+   "mf.web",
+   "mf.apis"
+  ]
+ },
+ "prefix_fallback": {},
+ "area_names": {
+  "web": "Web interface and server",
+  "api": "APIs, client and sign-in",
+  "data": "Storage, model and core",
+  "reader": "Feeds and integrations"
+ },
+ "depth": "standard"
+}

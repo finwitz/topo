@@ -33,9 +33,10 @@ about 30 minutes by eleven agents. 2,120 boxes, 2,763 connections and four guide
 three applications, with every one of its 835 function-level boxes citing a line that matches. Its
 analysis is in [`maps/saleor/ANALYSIS.md`](maps/saleor/ANALYSIS.md).
 
-The same website link opens the **gallery**: FastAPI, the MCP Python SDK, Hono and Chop Chop (Unity's
-open-source game, read from its C# and its scenes and prefabs), each mapped with Topo at standard depth,
-the first three with 36 to 61 million tokens each and Chop Chop's three mapping agents with 49 million,
+The same website link opens the **gallery**: FastAPI, the MCP Python SDK, Hono, Chop Chop (Unity's
+open-source game, read from its C# and its scenes and prefabs) and Miniflux (a feed reader in Go), each
+mapped with Topo at standard depth, the first three with 36 to 61 million tokens each, Chop Chop's three
+mapping agents with 49 million and Miniflux's four with 88 million,
 with their sources in [`gallery/`](gallery/). `pipeline/tokens.py` sums a run's tokens from its Claude
 Code transcripts.
 

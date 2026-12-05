@@ -1,0 +1,180 @@
+{
+ "nodes": [
+  {
+   "id": "app:v2",
+   "parent": null,
+   "name": "Miniflux",
+   "kind": "app",
+   "summary": "A minimalist self-hosted feed reader in one Go binary: it fetches RSS, Atom and JSON feeds on a schedule, cleans and stores the entries in PostgreSQL, and serves them through a web interface, a REST API and the Fever and Google Reader APIs that mobile apps speak.",
+   "repo": "miniflux/v2"
+  },
+  {
+   "id": "mf.web",
+   "parent": "app:v2",
+   "name": "Web interface",
+   "kind": "group",
+   "summary": "The server-rendered pages a reader uses in the browser: unread, starred and history lists, feeds and categories, settings, integrations and sign-in, with their templates, translations and the little JavaScript they ship."
+  },
+  {
+   "id": "mf.server",
+   "parent": "app:v2",
+   "name": "HTTP server and middleware",
+   "kind": "group",
+   "summary": "The listener (plain, TLS or Let's Encrypt), the root router that mounts the UI and the APIs under the base path, health and metrics endpoints, and the request and response helpers every handler uses."
+  },
+  {
+   "id": "mf.apis",
+   "parent": "app:v2",
+   "name": "APIs for apps and scripts",
+   "kind": "group",
+   "summary": "The REST API under /v1, the Fever and Google Reader APIs that third-party reading apps speak, and the Go client package for the REST API."
+  },
+  {
+   "id": "mf.accounts",
+   "parent": "app:v2",
+   "name": "Sign-in providers",
+   "kind": "group",
+   "summary": "OAuth2 and OpenID Connect sign-in, with Google as a built-in provider."
+  },
+  {
+   "id": "mf.reader",
+   "parent": "app:v2",
+   "name": "Feed fetching and processing",
+   "kind": "group",
+   "summary": "Fetching feeds and pages over HTTP, detecting and parsing RSS, Atom, RDF and JSON Feed, then filtering, rewriting, sanitizing and scraping entries before they are stored; also subscription discovery, icons and OPML."
+  },
+  {
+   "id": "mf.integrations",
+   "parent": "app:v2",
+   "name": "Integrations",
+   "kind": "group",
+   "summary": "Sending entries to more than 25 outside services: read-later apps, bookmark managers, chat and notification services, and webhooks."
+  },
+  {
+   "id": "mf.storage",
+   "parent": "app:v2",
+   "name": "Storage and data model",
+   "kind": "group",
+   "summary": "The PostgreSQL connection and schema migrations, the storage layer with its query builders, and the model types every part of the code passes around."
+  },
+  {
+   "id": "mf.core",
+   "parent": "app:v2",
+   "name": "Command line, configuration and jobs",
+   "kind": "group",
+   "summary": "The binary's entry point and command line, configuration parsing, the background scheduler and worker pool that refresh feeds, metrics, and the packaging that runs it."
+  },
+  {
+   "id": "ext.data",
+   "parent": "ext",
+   "name": "Data",
+   "kind": "group",
+   "summary": "Where Miniflux keeps its state."
+  },
+  {
+   "id": "ext.providers",
+   "parent": "ext",
+   "name": "Providers",
+   "kind": "group",
+   "summary": "The websites, sign-in providers and services Miniflux calls."
+  },
+  {
+   "id": "ext.hosting",
+   "parent": "ext",
+   "name": "Hosting and operations",
+   "kind": "group",
+   "summary": "What runs and watches the binary."
+  },
+  {
+   "id": "ext.people",
+   "parent": "ext",
+   "name": "People and client apps",
+   "kind": "group",
+   "summary": "Who uses Miniflux, and the apps and scripts that call its APIs."
+  },
+  {
+   "id": "x:postgresql",
+   "parent": "ext.data",
+   "name": "PostgreSQL",
+   "kind": "external",
+   "summary": "The only database Miniflux needs: users, feeds, entries, sessions and settings."
+  },
+  {
+   "id": "x:feed-sites",
+   "parent": "ext.providers",
+   "name": "Feed publishers and websites",
+   "kind": "external",
+   "summary": "The sites whose RSS, Atom and JSON feeds, articles, icons and media Miniflux fetches."
+  },
+  {
+   "id": "x:oauth-providers",
+   "parent": "ext.providers",
+   "name": "OAuth2 and OpenID Connect providers",
+   "kind": "external",
+   "summary": "Google, or any OpenID Connect provider an administrator configures, for signing in."
+  },
+  {
+   "id": "x:integration-services",
+   "parent": "ext.providers",
+   "name": "Integration services",
+   "kind": "external",
+   "summary": "Read-later apps, bookmark managers, chat and notification services that entries are sent to."
+  },
+  {
+   "id": "x:letsencrypt",
+   "parent": "ext.providers",
+   "name": "Let's Encrypt",
+   "kind": "external",
+   "summary": "Issues TLS certificates when Miniflux is configured to obtain them itself."
+  },
+  {
+   "id": "x:prometheus",
+   "parent": "ext.hosting",
+   "name": "Prometheus",
+   "kind": "external",
+   "summary": "Scrapes the /metrics endpoint when the metrics collector is turned on."
+  },
+  {
+   "id": "x:systemd",
+   "parent": "ext.hosting",
+   "name": "systemd",
+   "kind": "external",
+   "summary": "Starts the service and receives its readiness and watchdog notifications."
+  },
+  {
+   "id": "x:reader",
+   "parent": "ext.people",
+   "name": "Reader",
+   "kind": "external",
+   "summary": "A person reading and managing feeds in the browser."
+  },
+  {
+   "id": "x:admin",
+   "parent": "ext.people",
+   "name": "Administrator",
+   "kind": "external",
+   "summary": "Installs and runs Miniflux, configures it and uses its command line."
+  },
+  {
+   "id": "x:reading-apps",
+   "parent": "ext.people",
+   "name": "Reading apps",
+   "kind": "external",
+   "summary": "Mobile and desktop apps that sync through the Fever or Google Reader API."
+  },
+  {
+   "id": "x:api-clients",
+   "parent": "ext.people",
+   "name": "API clients and scripts",
+   "kind": "external",
+   "summary": "Programs that call the REST API, such as ones built on the Go client."
+  },
+  {
+   "id": "ext",
+   "parent": null,
+   "name": "Outside services and people",
+   "kind": "group",
+   "summary": "The databases, queues, providers, hosting and people the applications depend on."
+  }
+ ]
+}

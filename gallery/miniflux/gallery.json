@@ -1,0 +1,14 @@
+{
+ "name": "Miniflux",
+ "repository": "https://github.com/miniflux/v2",
+ "license": "Apache 2.0",
+ "about": "A minimalist feed reader in Go: its web interface, the REST, Fever and Google Reader APIs, feed fetching and parsing, the integrations it sends entries to, and its PostgreSQL storage.",
+ "depth": "standard",
+ "mapped": "2026-12-05",
+ "tokens": {
+  "total": 87933279,
+  "cache_read": 85274802,
+  "output": 537016,
+  "scope": "agents"
+ }
+}
