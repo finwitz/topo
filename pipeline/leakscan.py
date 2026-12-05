@@ -14,7 +14,7 @@ Two checks:
    spaces), so `\\bacme\\b` also catches `extract_acme_frames.py` and `AcmeDashboard`. Every
    rule's source pattern is matched against the text as written, with the rule's own case flag.
 
-Rules come from --rules, else $TOPO_RULES (paths separated by ':'), else rules.json and */rules.json
+Rules come from --rules, else $TOPO_RULES (paths separated by ':', or ';' on Windows), else rules.json and */rules.json
 in this machine's private folder (pipeline/settings.py: $TOPO_PRIVATE, the config file, else
 ~/.topo/private). With no rules the name check is skipped, unless the machine requires rules
 ("require_rules" in the config file, or $TOPO_REQUIRE_RULES=1): then the scan fails.
@@ -99,7 +99,7 @@ def rules_paths(given):
     if given:
         return given
     if os.environ.get("TOPO_RULES"):
-        return os.environ["TOPO_RULES"].split(":")
+        return os.environ["TOPO_RULES"].split(os.pathsep)
     home = settings.private_dir()
     return [p for p in [os.path.join(home, "rules.json")] + sorted(glob.glob(os.path.join(home, "*", "rules.json"))) if os.path.exists(p)]
 
@@ -117,6 +117,16 @@ def load_blob(paths):
 def allowed(path, pattern, allow):
     """True when a rules file allows `pattern` (its source, as written) in the file at `path`."""
     return any(pattern == p and fnmatch.fnmatch(path, glob) for glob, p in allow)
+
+
+def shown(f):
+    """A file named on the command line, relative to the repository; a file elsewhere (on another drive, on
+    Windows) as its full path."""
+    try:
+        rel = os.path.relpath(os.path.abspath(f), ROOT)
+    except ValueError:
+        return os.path.abspath(f).replace(os.sep, "/")
+    return rel.replace(os.sep, "/")
 
 
 def git(*args, binary=False):
@@ -154,7 +164,7 @@ def candidates(staged, paths):
         for p in paths:
             files = [p] if os.path.isfile(p) else [os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs]
             for f in sorted(files):
-                yield os.path.relpath(os.path.abspath(f), ROOT).replace(os.sep, "/"), open(f, "rb").read()
+                yield shown(f), open(f, "rb").read()
         return
     names = git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0")
     for n in filter(None, names):

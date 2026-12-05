@@ -156,6 +156,7 @@ def script_signature(text, start):
 def script_module(path, files):
     """(doc, [(name, kind, summary, signature, line)], [(line, imported file)]) for a TypeScript or
     JavaScript file; imports only to files in `files`."""
+    files = {os.path.normpath(f): f for f in files}   # normpath gives backslashes on Windows: compare like with like
     with open(path, encoding="utf-8", errors="replace") as fh:
         text = fh.read()
     symbols = []
@@ -175,7 +176,7 @@ def script_module(path, files):
         base = os.path.normpath(os.path.join(os.path.dirname(path), spec))
         stem = re.sub(r"\.[cm]?jsx?$", "", base)   # TypeScript's ESM imports name the .js it compiles to
         cands = [base] + [stem + e for e in SCRIPT_EXTS] + [os.path.join(base, "index" + e) for e in SCRIPT_EXTS]
-        hit = next((c for c in cands if c in files), None)
+        hit = next((files[c] for c in map(os.path.normpath, cands) if c in files), None)
         if hit and hit != path:
             line = text.count("\n", 0, m.start(next(g for g in ("a", "b", "c") if m.group(g)))) + 1
             imports.append((line, hit))

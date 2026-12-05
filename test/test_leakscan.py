@@ -124,7 +124,8 @@ class Staged(unittest.TestCase):
             rules = os.path.join(d, "rules.json")
             with open(rules, "w", encoding="utf-8") as f:
                 json.dump({"leak_scan": ["northwind traders"]}, f)
-            self.assertEqual(self.run_hook(root, home, rules).returncode, 0, self.run_hook(root, home, rules).stdout)
+            r = self.run_hook(root, home, rules)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 class PrivateFolder(unittest.TestCase):
@@ -179,9 +180,9 @@ class PrivateFolder(unittest.TestCase):
         self.assertIn(os.path.join(self.home, ".topo", "private") + " (from the default)", self.settings().stdout)
         cfg = self.write(os.path.join(self.home, ".config", "topo", "config.json"), '{"private": "~/secret"}')
         self.assertIn(os.path.join(self.home, "secret") + f" (from {cfg})", self.settings().stdout)
-        self.assertIn("/elsewhere (from $TOPO_PRIVATE)", self.settings(TOPO_PRIVATE="/elsewhere").stdout)
+        self.assertIn(os.path.normpath("/elsewhere") + " (from $TOPO_PRIVATE)", self.settings(TOPO_PRIVATE="/elsewhere").stdout)
         other = self.write(os.path.join(self.d, "other.json"), '{"private": "/other"}')
-        self.assertIn("/other (from " + other, self.settings(TOPO_CONFIG=other).stdout)
+        self.assertIn(os.path.normpath("/other") + " (from " + other, self.settings(TOPO_CONFIG=other).stdout)
         self.write(other, "not json")
         self.assertNotEqual(self.settings(TOPO_CONFIG=other).returncode, 0)   # a broken setting stops the tools
 

@@ -60,11 +60,11 @@ def config():
 
 def private_dir_and_source():
     if os.environ.get("TOPO_PRIVATE"):
-        return os.path.expanduser(os.environ["TOPO_PRIVATE"]), "$TOPO_PRIVATE"
+        return os.path.normpath(os.path.expanduser(os.environ["TOPO_PRIVATE"])), "$TOPO_PRIVATE"
     c = config()
     if c.get("private"):
-        return os.path.expanduser(str(c["private"])), config_path()
-    return os.path.expanduser(DEFAULT), "the default"
+        return os.path.normpath(os.path.expanduser(str(c["private"]))), config_path()
+    return os.path.normpath(os.path.expanduser(DEFAULT)), "the default"   # with the system's separators
 
 
 def private_dir():
