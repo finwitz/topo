@@ -133,6 +133,24 @@ class InitTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(out, ".merge-backup", "api.json")))
         self.assertEqual(json.loads(Path(out, "parts/api.json").read_text(encoding="utf-8")), good)
 
+        # agents that stopped before they finished: no slice, one cut off mid-write, one with no boxes. The
+        # merge names each, leaves the cut-off one out, and the run fails after the checks
+        Path(out, "areas.json").write_text(json.dumps({"areas": {n: {} for n in ("api", "web", "jobs", "docs")}}), encoding="utf-8")
+        Path(out, "slices/jobs.json").write_text('{"area": "jobs", "nodes": [{"id": "f:src/app.py", "par', encoding="utf-8")
+        Path(out, "slices/docs.json").write_text(json.dumps({"area": "docs", "nodes": [], "edges": []}), encoding="utf-8")
+        f = tool("finish.py", out, "--merge", "--no-analyze")
+        self.assertEqual(f.returncode, 1, f.stdout + f.stderr)
+        for line in ("area docs: docs.json has no boxes. Its agent stopped before it finished",
+                     "area jobs: jobs.json isn't valid JSON, so it was left out (cut off?)",
+                     "area web: no slice", "resume that agent (in Claude Code, SendMessage to its agent id)",
+                     "finish: 3 area(s) have no finished slice (docs, jobs, web"):
+            self.assertIn(line, f.stdout)
+        self.assertNotIn("area api", f.stdout)
+        self.assertFalse(os.path.exists(os.path.join(out, "parts", "jobs.json")))
+        self.assertIn("public definitions with a box 2/2", f.stdout)   # the other checks still ran
+        for name in ("areas.json", "slices/jobs.json", "slices/docs.json", "parts/docs.json"):
+            os.remove(os.path.join(out, name))
+
         # a slice that doesn't validate stops before the build
         Path(out, "parts/api.json").write_text(json.dumps({"area": "api", "nodes": [{"id": "f:src/nowhere.py"}]}), encoding="utf-8")
         f = tool("finish.py", out)

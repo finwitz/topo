@@ -252,8 +252,10 @@ is how it knows under Codex), else the folder the client started it in. It needs
    Binary-serialized projects give the scripts but not their field values.
 4. **Map in parallel**: one agent per area writes a slice of the map in the format
    [`pipeline/SCHEMA.md`](pipeline/SCHEMA.md) defines, and validates it against the code
-   (`pipeline/validate.py --repo`).
-5. **Merge and check**: `finish.py` copies the slices into the map and runs every check in one step:
+   (`pipeline/validate.py --repo`). An agent that stops partway (a usage limit) is resumed rather than
+   started again, since a new one reads its whole area again.
+5. **Merge and check**: `finish.py` copies the slices into the map, names every area whose slice is
+   missing, cut off or empty, and runs every check in one step:
    `validate.py` on the slices together, `refs.py` (references with no exact box), `build.py` (the
    page), `symcheck.py`, which checks that every symbol cites the line where it is defined, and
    `depthcheck.py`, which checks that the code's public definitions have boxes. Their floors are what

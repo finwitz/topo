@@ -5,7 +5,10 @@ usage: python3 -I pipeline/finish.py MAP_DIR [--merge] [--repo CHECKOUT] [--no-a
 --merge copies each slice from the slices folder (the areas file's "slices", else MAP_DIR/slices)
 into MAP_DIR/parts/. A copy in parts/ edited since (the merge step edits those) is kept; a slice its
 agent edited after the last merge (an agent sent back) replaces its copy, and the old copy goes to
-MAP_DIR/.merge-backup/.
+MAP_DIR/.merge-backup/. It names every area of areas.json with no slice, a slice that isn't valid JSON
+(left out of the merge) or one with no boxes: its agent stopped before it finished, and resuming that
+agent costs far less than starting a new one, which reads the whole area again. The run then exits 1
+after the checks.
 
 Then it runs, in order, and prints each one's report:
 
@@ -54,15 +57,48 @@ def slices_folder(map_dir):
     return os.path.join(map_dir, "slices")
 
 
+def unfinished(map_dir, found):
+    """({area: why}, broken files): the areas of areas.json, and of the slices found, whose slice is
+    missing, isn't valid JSON (a part of it, for a split slice) or has no boxes."""
+    areas = os.path.join(map_dir, "areas.json")
+    names = set(json.load(open(areas, encoding="utf-8")).get("areas", {})) if os.path.exists(areas) else set()
+    area = lambda f: re.sub(r"(\.\d+)?\.json$", "", os.path.basename(f))
+    broken, boxes = set(), set()
+    for f in found:
+        try:
+            with open(f, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (ValueError, UnicodeDecodeError):
+            broken.add(f)
+            continue
+        if isinstance(data, dict) and data.get("nodes"):
+            boxes.add(f)
+    why = {}
+    for n in sorted(names | {area(f) for f in found}):
+        mine = [os.path.basename(f) for f in found if area(f) == n]
+        bad = [os.path.basename(f) for f in found if area(f) == n and f in broken]
+        if not mine:
+            why[n] = "no slice"
+        elif bad:
+            why[n] = f"{', '.join(bad)} isn't valid JSON, so it was left out (cut off?)"
+        elif not any(area(f) == n for f in boxes):
+            why[n] = f"{', '.join(mine)} has no boxes"
+    return why, broken
+
+
 def merge(map_dir):
+    """Copies the slices into parts/; returns {area: why} for the areas whose agent didn't finish."""
     src = slices_folder(map_dir)
     found = sorted(glob.glob(os.path.join(src, "*.json")))
+    why, broken = unfinished(map_dir, found)
     if not found:
         sys.exit(f"finish: no slices in {src}")
     parts = os.path.join(map_dir, "parts")
     os.makedirs(parts, exist_ok=True)
     copied, updated, kept = [], [], []
     for f in found:
+        if f in broken:
+            continue
         name = os.path.basename(f)
         dest = os.path.join(parts, name)
         if not os.path.exists(dest):
@@ -85,6 +121,10 @@ def merge(map_dir):
               f"made to it in the merge step)")
     for k in kept:
         print(f"   kept parts/{k}: edited since its slice; delete it to take the slice again")
+    for n, w in sorted(why.items()):
+        print(f"   area {n}: {w}. Its agent stopped before it finished (a usage limit, a lost connection): "
+              f"resume that agent (in Claude Code, SendMessage to its agent id) rather than start a new one")
+    return why
 
 
 def main():
@@ -98,8 +138,7 @@ def main():
     repo = a.repo or os.path.join(m, "checkout")
     if not os.path.isdir(repo):
         sys.exit(f"finish: no checkout at {repo}; pass --repo")
-    if a.merge:
-        merge(m)
+    why = merge(m) if a.merge else {}
     if not glob.glob(os.path.join(m, "parts", "*.json")):
         sys.exit(f"finish: no slices in {m}/parts; run with --merge")
 
@@ -144,6 +183,10 @@ def main():
         failed = True
     if not features_ok:
         print("finish: the feature tree has errors or leaves entry points unclaimed (see == features above)")
+        failed = True
+    if why:
+        print(f"finish: {len(why)} area(s) have no finished slice ({', '.join(sorted(why))}; see == merge above); "
+              f"resume their agents, then run with --merge again")
         failed = True
     if failed:
         sys.exit(1)

@@ -97,6 +97,10 @@ nobody owns. The template it fills in is below. Agents read `pipeline/SCHEMA.md`
 their slice where their brief says (the areas file's slices folder), and run the validator against
 the checkout until it prints OK. The merge step copies the slices into the map's `parts/`.
 
+An agent that stops before it finishes (a usage limit, a lost connection) is resumed, not replaced: in
+Claude Code, SendMessage to its agent id once it can go on. It keeps what it has read; a new agent
+would read its whole area again, which is most of what a map costs.
+
 ```text
 You are mapping one slice of a codebase for an interactive, zoomable architecture map.
 
@@ -143,6 +147,8 @@ against the checkout, `refs.py`, `build.py` (merge and page), `symcheck.py` (cit
 symbols, 98% or more), `depthcheck.py` (the public classes, functions, types and methods have boxes, each area has enough
 symbol boxes, every symbol box cites its line and has a connection, and there are enough code excerpts) and `analyze.py`. Each tool also runs on its own. A slice already in `parts/` is
 kept as it is, since this step edits those copies; run `finish.py` again after each round of edits.
+`--merge` also names every area of `areas.json` with no slice, a slice that isn't valid JSON (left out)
+or one with no boxes, and the run fails until its agent is resumed and finishes.
 
 `build.py` prints how references resolved. Exact matches should dominate; read the fallbacks
 (a symbol resolved to its file is fine, an endpoint resolved to an unrelated node is not).

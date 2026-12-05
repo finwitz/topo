@@ -111,6 +111,10 @@ the Topo repository or the mapped ones.
    In Claude Code, launch mapping agents with `model: "sonnet"` unless the user asks for another model:
    in testing it mapped as deep as a larger model at lower cost, and the depth check in the next step sends an agent
    back when it falls short. Verifying findings (step 9) stays on your own model.
+   If an agent stops before it finishes (a usage limit, a lost connection), resume that agent once it
+   can go on (in Claude Code, SendMessage to its agent id) rather than start a new one: a new agent
+   reads its whole area again, which is most of what a map costs. `finish.py --merge` names every area
+   with no slice, a cut-off one or an empty one.
 7. **Merge and check.** `python3 -I <topo>/pipeline/finish.py <map> --merge` copies the slices into
    `<map>/parts/` and runs every check in one step: it validates the slices together against the
    checkout, lists references with no exact box, builds the page, checks cited lines against their
