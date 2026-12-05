@@ -100,7 +100,10 @@ The `map` skill runs the whole method:
 
 1. `pipeline/init.py` takes a snapshot of each repository's last commit, sets up the map folder at
    `~/topo-maps/<name>/` and writes an orientation: languages, the largest folders, manifests, entry
-   points and how many mapping agents the code needs.
+   points and how many mapping agents the code needs. Vendored folders (`vendor/`, `node_modules/`,
+   Unity's `Assets/Standard Assets/` and `Assets/Plugins/`) don't count as the project's code, and
+   neither do the methods Unity calls by name, such as `Update`, when the depth check counts public
+   definitions.
 2. Claude reads the docs and entry points, draws the top levels (applications, subsystems and outside
    services) and splits the code into areas.
 3. One mapping agent per area reads its code and writes its slice of the map, citing files and lines.

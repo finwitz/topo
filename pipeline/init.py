@@ -51,6 +51,14 @@ MANIFESTS = re.compile(r"^(package\.json|pnpm-workspace\.yaml|turbo\.json|nx\.js
 ENTRIES = re.compile(r"^(main|app|server|index|manage|wsgi|asgi|cli|__main__|Program|Main|Application)\.(py|js|ts|go|rs|cs|java|kt|rb)$")
 DOCS = re.compile(r"^(README|ARCHITECTURE|DESIGN|CONTRIBUTING|OVERVIEW)[\w.-]*$", re.I)
 VENDORED = {"node_modules", "vendor", "third_party", "third-party", "dist", "build", "external"}
+# Unity keeps third-party code in these folders directly under Assets/ (a "Plugins" folder elsewhere is a project's own)
+UNITY_VENDORED = {"Standard Assets", "Plugins"}
+
+
+def vendored(parts):
+    """Whether a folder, given as its path parts, holds vendored code."""
+    return bool(set(parts) & VENDORED) or any(a == "Assets" and b in UNITY_VENDORED for a, b in zip(parts, parts[1:]))
+
 HUES = [262, 189, 38, 140, 330, 20, 100, 290, 60, 170]
 
 
@@ -113,7 +121,7 @@ def survey(root):
         for f in fs:
             files += 1
             lang = LANGS.get(f.rsplit(".", 1)[-1].lower()) if "." in f else None
-            is_code = bool(lang) and lang not in NOT_CODE and not (set(parts) & VENDORED)
+            is_code = bool(lang) and lang not in NOT_CODE and not vendored(parts)
             if lang:
                 langs[lang] += 1
             code += is_code
@@ -122,9 +130,9 @@ def survey(root):
             if len(parts) >= 2:
                 sub["/".join(parts[:2]) + "/"] += is_code
             path = "/".join(parts + [f])
-            if len(parts) <= 3 and MANIFESTS.match(f) and not (set(parts) & VENDORED):
+            if len(parts) <= 3 and MANIFESTS.match(f) and not vendored(parts):
                 manifests.append(path)
-            if len(parts) <= 3 and ENTRIES.match(f) and not (set(parts) & VENDORED):
+            if len(parts) <= 3 and ENTRIES.match(f) and not vendored(parts):
                 entries.append(path)
             if len(parts) <= 1 and DOCS.match(f):
                 docs.append(path)
@@ -155,7 +163,8 @@ def orient(repos, surveys, total, level, defs=0):
            f"about {kind[1]} public definitions" if kind[0] == "public_definitions" else "about 100 to 300 boxes")
     L = [f"# Orientation\n",
          f"Read this before drawing the skeleton. Counts are committed files in `checkout/`; code files leave out "
-         f"CSS and folders that look vendored ({', '.join(sorted(VENDORED))}).\n",
+         f"CSS and folders that look vendored ({', '.join(sorted(VENDORED))}, and Unity's "
+         f"{' and '.join(f'Assets/{x}' for x in sorted(UNITY_VENDORED))}).\n",
          f"**Depth:** {level['name']}: {level['about']} ({depths.floors(level)}; init.py --depth sets it, "
          f"`python3 -I pipeline/depths.py` lists the depths, and the depth check holds the map to it).\n",
          f"**Size:** {total:,} code files in all, {defs:,} public definitions outside tests. **Suggested mapping "

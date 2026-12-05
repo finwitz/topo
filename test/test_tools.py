@@ -281,6 +281,33 @@ class DepthCheck(unittest.TestCase):
                              [False, False, True])
             self.assertTrue(depthcheck.full_depth(54, 1, "standard"))
 
+    def test_a_unity_project(self):
+        sys.path.insert(0, PIPE)
+        import depthcheck
+        import init
+        with tempfile.TemporaryDirectory() as t:
+            files = {
+                # the engine calls Update and OnTriggerEnter2D by name; Reset here is the game's own method
+                "Assets/Scripts/Coin.cs": "using UnityEngine;\nnamespace Game {\n    public class Coin : MonoBehaviour {\n"
+                                          "        public void Update() {}\n        public virtual void OnTriggerEnter2D(Collider2D c) {}\n"
+                                          "        public void Collect() {}\n        public void Reset() {}\n    }\n}\n",
+                # outside a Unity script those names are ordinary methods
+                "Server/Clock.cs": "namespace Server {\n    public class Clock {\n        public void Update() {}\n        public void Tick() {}\n    }\n}\n",
+                # Unity's vendored folders sit directly under Assets/; a Plugins folder elsewhere is the project's own
+                "Assets/Standard Assets/Input/Joystick.cs": "using UnityEngine;\npublic class Joystick : MonoBehaviour {\n    public void Move() {}\n}\n",
+                "Assets/Plugins/Save/SaveGame.cs": "public static class SaveGame {\n    public static void Save() {}\n}\n",
+                "Server/Plugins/Mailer.cs": "public class Mailer {\n    public void Send() {}\n}\n",
+            }
+            for p, body in files.items():
+                Path(t, p).parent.mkdir(parents=True, exist_ok=True)
+                Path(t, p).write_text(body, encoding="utf-8")
+            defs = depthcheck.public_defs(t)
+            self.assertEqual(defs["Assets/Scripts/Coin.cs"], ["Coin", "Coin.Collect", "Coin.Reset"])
+            self.assertEqual(defs["Server/Clock.cs"], ["Clock", "Clock.Update", "Clock.Tick"])
+            self.assertEqual(sorted(defs), ["Assets/Scripts/Coin.cs", "Server/Clock.cs", "Server/Plugins/Mailer.cs"])
+            self.assertEqual(depthcheck.code_file_count(t), 3)
+            self.assertEqual(init.survey(t)["code"], 3)     # ORIENT.md sizes the map the same way
+
     def test_more_areas_finish_sooner_not_deeper(self):
         sys.path.insert(0, PIPE)
         import depthcheck
