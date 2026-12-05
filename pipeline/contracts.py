@@ -157,8 +157,8 @@ class Served:
         """('served', [rows]) | ('method', [rows with the path under other methods]) | ('missing', [hints])."""
         segs = segments(path)
         hits = [r for r in self.rows if path_matches(r[3], segs)]
-        if hits and (method is None or any(r[0] == method for r in hits)):
-            return "served", [r for r in hits if method is None or r[0] == method]
+        if hits and (method is None or any(r[0] in (method, "ANY") for r in hits)):  # ANY: a Django view open to every method
+            return "served", [r for r in hits if method is None or r[0] in (method, "ANY")]
         if hits:
             return "method", hits
         first = segs[0] if segs else ""

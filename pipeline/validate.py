@@ -99,7 +99,7 @@ def check_ref_form(where, rid, known):
             err(where, f"reference to non-existent path {rid!r}")
         return
     if rid.startswith("ep:"):
-        m = re.match(r"^ep:(\S+) (GET|POST|PUT|PATCH|DELETE) (/\S*)$", rid)
+        m = re.match(r"^ep:(\S+) (GET|POST|PUT|PATCH|DELETE|ANY) (/\S*)$", rid)  # ANY: routes.py's Django view open to every method
         if not m or (EP_SERVICES and m.group(1) not in EP_SERVICES):
             err(where, f"bad endpoint id {rid!r} (form 'ep:<service> <METHOD> <path>', service in {sorted(EP_SERVICES)})")
         return
