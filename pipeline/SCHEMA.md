@@ -161,7 +161,8 @@ Ids make references between slices resolvable without coordination. Follow them 
 | external service | `x:<slug>`, only those in `skeleton.json` | `x:bigquery` |
 
 Endpoint service names are declared in `topo.config.json` (`endpoint_fallback` keys). Use the
-path exactly as the route declares it, prefix included.
+path exactly as the route declares it, prefix included. `<METHOD>` is `ANY` for a route that `routes.py`
+lists as served for every method, such as a Django view that names none.
 
 Each file belongs to exactly one area. Create `f:` nodes only for files you own; to connect to
 another area's file, reference its predictable id. When that exact node doesn't exist, the build

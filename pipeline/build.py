@@ -92,6 +92,22 @@ def main():
         if ps and strip_line(ps[0]) == ps[0]:
             file_level.setdefault(ps[0].rstrip("/"), nid)
     ep_index = {re.sub(r"\{[^}]*\}", "{}", nid).rstrip("/"): nid for nid in order if nid.startswith("ep:")}
+    any_routes = defaultdict(list)  # service -> [(path segments, id)] of routes served for ANY method (Django views)
+    for norm, nid in ep_index.items():
+        m = re.match(r"^ep:(\S+) ANY (/\S*)$", norm)
+        if m:
+            any_routes[m.group(1)].append((m.group(2).strip("/").split("/"), nid))
+
+    def any_method_route(norm):
+        """The ANY route that serves a reference whose exact method has no endpoint; a {} segment matches any one."""
+        m = re.match(r"^ep:(\S+) \S+ (/\S*)$", norm)
+        if not m:
+            return None
+        call = m.group(2).strip("/").split("/")
+        for segs, nid in any_routes[m.group(1)]:
+            if len(segs) == len(call) and all(s == c or "{}" in (s, c) for s, c in zip(segs, call)):
+                return nid
+        return None
 
     owners = [(p, g) for p, g in cfg.get("owners", [])]
     root_default = cfg.get("default_parent", next((n for n in order if nodes[n].get("kind") == "app"), order[0]))
@@ -127,6 +143,9 @@ def main():
             norm = re.sub(r"\{[^}]*\}", "{}", ref).rstrip("/")
             if norm in ep_index:
                 return ep_index[norm], "ep-norm"
+            hit = any_method_route(norm)
+            if hit:
+                return hit, "ep-any"
             service = ref[3:].split(" ")[0]
             for c in cfg.get("endpoint_fallback", {}).get(service, []):
                 if c in nodes:
