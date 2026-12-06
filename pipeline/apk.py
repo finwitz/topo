@@ -26,7 +26,8 @@ The app's own code is its packages that share their first two parts with the man
 (com.example for com.example.app), and any other package whose code uses the app's classes: a library
 can't, so that holds class by class for the classes an obfuscating build (R8, ProGuard) renamed, in the
 packages it renamed and in library packages it moved them into, followed through the renamed classes
-that import those. Everything else is a library's. Decompiled code is not the source:
+that import two or more of those (one that names a single app class may be one R8 merged with a
+library's, which the library's own classes import). Everything else is a library's. Decompiled code is not the source:
 names the build obfuscated stay short (a.b.c), some methods don't decompile, and every line
 number is jadx's. Topo doesn't check that you may decompile a package: that is yours to know (TERMS.md).
 """
@@ -173,7 +174,8 @@ def arrange(raw, staged):
     """Sort jadx's output into sources/, vendor/ and resources/; return what TOPO_APK.json records of it.
 
     A library can't use the app's classes, so outside the app's own packages a class that names one of them is
-    the app's, and so is one that imports a class already found to be the app's. Only classes an obfuscating build
+    the app's, and so is one that imports two or more classes that each name two or more (a class R8 merged from
+    a library's and the app's names only one, and the library's classes import it). Only classes an obfuscating build
     renamed (a short name, or any class in a renamed package) are candidates: R8 moves the app's renamed classes
     into library packages too, while a library class that kept its name is its kept API. The other classes are
     the libraries': renamed packages go to vendor/renamed/, named ones to vendor/."""
@@ -192,19 +194,23 @@ def arrange(raw, staged):
         for f in files[folder]:
             if k != "own" and f.endswith(".java") and (k == "renamed" or RENAMED_CLASS.match(f[:-5])):
                 candidates[folder.replace("/", ".") + f[:-5]] = folder + f
-    app, uses = set(), {}
+    named, uses = {}, {}
     for cls, rel in candidates.items():
         text = read_text(os.path.join(src, rel))
-        if any(o in text for o in dotted):
-            app.add(cls)
+        named[cls] = {n for o in dotted for n in re.findall(re.escape(o) + r"[\w.$]+", text)}
         uses[cls] = {i for i in IMPORT.findall(text) if i in candidates and i != cls}
+    # R8 merges classes, a library's Kotlin lambdas with the app's among them, so a class naming one app class
+    # can be a library's too, and the library's other classes import it. Only a class naming two or more is
+    # followed, and only through classes that import two or more of those.
+    trusted = {c for c in candidates if len(named[c]) >= 2}
     grew = True
     while grew:
         grew = False
         for cls in candidates:
-            if cls not in app and uses[cls] & app:
-                app.add(cls)
+            if cls not in trusted and len(uses[cls] & trusted) >= 2:
+                trusted.add(cls)
                 grew = True
+    app = trusted | {c for c in candidates if named[c]}
     app_files = {candidates[c] for c in app}
     libraries, natives, binary = {}, [], 0
     left, mine, in_libraries = set(), set(), 0   # renamed packages with library classes, with the app's
@@ -279,7 +285,7 @@ def commit(dest, info):
 def read_manifest(path):
     """The decoded AndroidManifest.xml jadx writes: package, version, SDKs, application flags, permissions and
     components, each with the line it is declared on."""
-    text = open(path, encoding="utf-8", errors="replace").read()
+    text = read_text(path)
     if "<!DOCTYPE" in text or "<!ENTITY" in text:
         raise ApkError(f"{path}: a manifest with a DTD is not read")
     root = ET.fromstring(text)
@@ -573,11 +579,21 @@ def markdown(root, wanted=None, heading="#"):
                 L.append(f"From libraries ({len(lib_comps)}, merged into the manifest when the app was built): "
                          + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda kv: (-kv[1], kv[0]))) + ".\n")
         if calls:
-            L.append(f"{heading}# HTTP endpoints the app calls ({len(calls)}, from Retrofit annotations)\n")
+            first, lines = {}, []
+            for meth, path, who, loc in calls:
+                route = (meth, path.lstrip("/")) if not path.startswith("(") else None
+                again = first.get(route) if route else None
+                if route and not again:
+                    first[route] = who
+                lines.append(f"- `{meth} {path}` {who}: `{prefix}{loc}`"
+                             + (f" (the same route as `{again}`: one endpoint)" if again else ""))
+            same = len(calls) - len(first) - sum(1 for _, p, _, _ in calls if p.startswith("("))
+            count = f"{len(calls)}, {len(calls) - same} distinct" if same else f"{len(calls)}"
+            L.append(f"{heading}# HTTP endpoints the app calls ({count}, from Retrofit annotations)\n")
             L.append("Paths are relative to the base URL the Retrofit client is built with (find `baseUrl(`). "
                      "Use `ep:<api> <METHOD> /<path>` ids with a leading slash, <api> named after that host, and "
                      "the outside box for that API.\n")
-            L += [f"- `{meth} {path}` {who}: `{prefix}{loc}`" for meth, path, who, loc in calls]
+            L += lines
             L.append("")
     return "\n".join(L)
 

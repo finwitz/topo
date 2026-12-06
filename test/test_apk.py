@@ -66,6 +66,7 @@ public interface ShopApi {
 RENAMED_API = """package sg;
 
 import com.acme.shop.Item;
+import com.acme.shop.Order;
 
 /* loaded from: classes.dex */
 public interface c {
@@ -74,6 +75,9 @@ public interface c {
 
     @zl.h(hasBody = true, method = "DELETE", path = "api/v1/cart")
     Object clearCart(@zl.a Cart cart);
+
+    @zl.f("/api/v1/items")
+    Object listItemsAgain(Continuation<? super Item> continuation);
 }
 """
 
@@ -115,7 +119,12 @@ TREE = {
     "sources/a/b.java": "package a;\n\npublic class b {\n}\n",   # a renamed library class
     "sources/sg/c.java": RENAMED_API,                                # renamed, but uses the app's classes
     "sources/sg/z.java": "package sg;\n\nfinal class z {\n    int c;\n}\n",   # a library class R8 put beside it
-    "sources/ab/d.java": "package ab;\n\nimport sg.c;\n\npublic final class d {\n    c api;\n}\n",   # uses sg
+    "sources/sg/e.java": "package sg;\n\nimport com.acme.shop.ItemActivity;\nimport com.acme.shop.MainActivity;\n\n"
+                         "final class e {\n}\n",
+    "sources/ab/d.java": "package ab;\n\nimport sg.c;\nimport sg.e;\n\npublic final class d {\n    c api;\n}\n",   # uses two
+    # a class R8 merged from a library's lambdas and one of the app's names one app class; the library imports it
+    "sources/zl/m.java": "package zl;\n\nimport com.acme.shop.MainActivity;\n\nfinal class m {\n}\n",
+    "sources/zl/n.java": "package zl;\n\nimport zl.m;\nimport sg.c;\n\nfinal class n {\n}\n",
     "sources/zl/f.java": "package zl;\n\npublic @interface f {\n    String value() default \"\";\n}\n",
     "sources/xl/q.java": RETROFIT_PARSER,
     "sources/androidx/lifecycle/e0.java": "package androidx.lifecycle;\n\nimport com.acme.shop.MainActivity;\n\n"
@@ -181,13 +190,14 @@ class ApkTest(unittest.TestCase):
         self.assertEqual((info["package"], info["version"], info["own"]), ("com.acme.shop", "1.2.3", ["com/acme/"]))
         self.assertEqual(info["libraries"], {"androidx.core": 1, "androidx.lifecycle": 1, "androidx.work": 1,
                                              "com.canhub": 1, "kotlin": 1, "okhttp3": 1})
-        self.assertEqual(info["renamed"], {"packages": 5, "app_packages": 2, "app_files": 2, "in_libraries": 1,
-                                           "other_files": 4})
+        self.assertEqual(info["renamed"], {"packages": 5, "app_packages": 3, "app_files": 4, "in_libraries": 1,
+                                           "other_files": 5})
         self.assertEqual(info["retrofit_annotations"], {"zl.b": "DELETE", "zl.f": "GET", "zl.o": "POST", "zl.h": "HTTP"})
         self.assertEqual(info["native"], ["lib/arm64-v8a/libscanner.so"])
         self.assertEqual((info["binary_left_out"], info["jadx_errors"]), (2, 3))
         for kept in ("sources/com/acme/shop/MainActivity.java", "sources/sg/c.java", "sources/ab/d.java",
-                     "vendor/renamed/a/b.java", "vendor/renamed/zl/f.java", "vendor/renamed/sg/z.java", "vendor/com/canhub/cropper/Cropper.java",
+                     "vendor/renamed/a/b.java", "vendor/renamed/zl/f.java", "vendor/renamed/sg/z.java",
+                     "sources/zl/m.java", "vendor/renamed/zl/n.java", "vendor/com/canhub/cropper/Cropper.java",
                      "vendor/okhttp3/OkHttpClient.java", "sources/androidx/lifecycle/e0.java",
                      "vendor/androidx/lifecycle/ViewModel.java",
                      "resources/AndroidManifest.xml", "resources/res/values/strings.xml", apk.MARK):
@@ -234,10 +244,12 @@ class ApkTest(unittest.TestCase):
                 "- `POST /orders` ShopApi.placeOrder",
                 "- `DELETE cart` ShopApi.clearCart",
                 "- `GET (@Url: set by the caller)` ShopApi.fetch",
-                "- `GET api/v1/items` c.listItems: `sources/sg/c.java:7`",
+                "- `GET api/v1/items` c.listItems: `sources/sg/c.java:8`",
                 "- `DELETE api/v1/cart` c.clearCart",
-                "The build renamed 5 packages. 2 of their classes, in 2 packages, use the app's classes, so they are its own "
-                "and are in `sources/`; the other 4 are in `vendor/renamed/`",
+                "# HTTP endpoints the app calls (7, 6 distinct, from Retrofit annotations)",
+                "- `GET /api/v1/items` c.listItemsAgain: `sources/sg/c.java:14` (the same route as `c.listItems`: one endpoint)",
+                "The build renamed 5 packages. 4 of their classes, in 3 packages, use the app's classes, so they are its own "
+                "and are in `sources/`; the other 5 are in `vendor/renamed/`",
                 "- `acme.test` (1)",
                 "- `api.acme.test` (2), first at `sources/com/acme/shop/ShopApp.java:4`",
                 "Libraries in `vendor/` (6): androidx.core (1 file), androidx.lifecycle (1 file), androidx.work (1 file)",
@@ -247,7 +259,7 @@ class ApkTest(unittest.TestCase):
                 "jadx reported 3 errors"):
             self.assertIn(want, text)
         self.assertNotIn("schemas.android.com", text)
-        self.assertIn("Obfuscated: 3 of 9 app classes have one- or two-letter names", text)   # sg.c, ab.d, e0
+        self.assertIn("Obfuscated: 5 of 11 app classes have one- or two-letter names", text)   # sg.c, sg.e, ab.d, zl.m, e0
 
         # a mapping agent's part: only what is in its own files, paths from the checkout's root
         part = apk.markdown(dest, wanted={"sources/com/acme/shop/net/ShopApi.java"}, heading="##")
@@ -281,13 +293,13 @@ class ApkTest(unittest.TestCase):
                            "rest": {"app": "", "parents": ["app:acme-shop"], "prefixes": ["rest"], "budget": 50,
                                     "own": ["sources/com/acme/shop/MainActivity.java", "sources/com/acme/shop/ItemActivity.java",
                                             "sources/com/acme/shop/ShopApp.java", "sources/com/acme/shop/sync/",
-                                            "sources/com/acme/shop/data/", "sources/sg/", "sources/ab/", "sources/androidx/",
+                                            "sources/com/acme/shop/data/", "sources/sg/", "sources/ab/", "sources/zl/", "sources/androidx/",
                                             "resources/",
                                             apk.MARK]}}}
         Path(out, "areas.json").write_text(json.dumps(areas), encoding="utf-8")
         b = tool("brief.py", os.path.join(out, "areas.json"))
         self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
-        self.assertIn("10 file(s) in vendored folders, left unowned", b.stdout)
+        self.assertIn("11 file(s) in vendored folders, left unowned", b.stdout)
         self.assertNotIn("vendor/okhttp3", b.stdout)
         net = Path(out, "briefs", "net.md").read_text(encoding="utf-8").split("## Android app")[1]
         self.assertIn("`POST /orders` ShopApi.placeOrder", net)

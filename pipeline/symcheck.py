@@ -3,8 +3,10 @@
 usage: python3 -I pipeline/symcheck.py MAP_DIR --repo CHECKOUT   (run build.py first)
 
 For each `f:<path>#<Symbol>` node whose first path carries a line number, the last part of the
-symbol name must appear within three lines of the cited line. Mismatches usually mean a mapping
-agent cited the wrong line; Markdown section ids (e.g. #SectionA vs "Section A") are the common
+symbol name must appear within three lines of the cited line; a name under three characters (the
+names an obfuscating build gives, such as `q` or `e0`) must appear there as a declaration, `class q` or
+`q(`, since as plain text it would match almost any line. Mismatches usually mean a mapping agent
+cited the wrong line; Markdown section ids (e.g. #SectionA vs "Section A") are the common
 false alarm.
 """
 import argparse
@@ -23,7 +25,7 @@ for n in d["nodes"]:
         continue
     m = re.match(r"^(.*?):(\d+)(?:-\d+)?$", n["paths"][0])
     key = re.sub(r"[^A-Za-z0-9_\-]", "", re.split(r"[.\s/]", n["id"].split("#", 1)[1])[-1])
-    if not m or len(key) < 3:
+    if not m or not key:
         skipped += 1
         continue
     path, line = m.group(1), int(m.group(2))
@@ -35,7 +37,10 @@ for n in d["nodes"]:
     lines = cache[path]
     if lines is None:
         skipped += 1
-    elif key.lower() in "\n".join(lines[max(0, line - 4): line + 3]).lower():
+    elif len(key) < 3 and re.search(r"\b(?:class|interface|enum|record)\s+" + re.escape(key) + r"\b|(?<![\w.])"
+                                    + re.escape(key) + r"\s*\(", "\n".join(lines[max(0, line - 4): line + 3])):
+        ok += 1
+    elif len(key) >= 3 and key.lower() in "\n".join(lines[max(0, line - 4): line + 3]).lower():
         ok += 1
     else:
         bad.append(f"{n['id']} @ {n['paths'][0]}")
