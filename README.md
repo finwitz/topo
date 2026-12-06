@@ -282,7 +282,7 @@ Give `init.py` (or `/topo:map`) an `.apk` or `.aab` and `pipeline/apk.py` decomp
 [jadx](https://github.com/skylot/jadx), which you install once (on a Mac, `brew install jadx`; it needs
 Java). The decompiled files become a git repository of one commit in the map's `clones/` folder, laid
 out as `sources/` (the app's own classes), `vendor/` (the libraries it bundles, such as androidx and
-OkHttp, which aren't mapped as the app's code) and `resources/` (the manifest, `res/` and `assets/`,
+OkHttp, and the renamed classes that aren't the app's; none of it is mapped as the app's code) and `resources/` (the manifest, `res/` and `assets/`,
 text files only). `init.py` also writes `android.md`: the manifest's activities, services, receivers
 and providers (which Android starts by name, so the map draws them as calls from the system), which are
 exported, deep links, permissions and risky flags, the HTTP endpoints its Retrofit interfaces call, the
@@ -291,9 +291,18 @@ its own files. To refresh the map for a newer version, run
 `python3 -I pipeline/apk.py new.apk --out <map>/clones/<name>`: it commits the new version over the
 old one, so `drift.py` shows what changed between them.
 
-A map of decompiled code is less precise than a map of source. Names an obfuscated build shortened
-(`a.b.c`) stay short, some methods don't decompile, Kotlin comes out as Java, every cited line is in
-jadx's output, and there are no links to the code. `android.md` says when a build looks obfuscated.
+A release build is usually obfuscated: R8 or ProGuard renames most classes and moves them, the
+libraries' and many of the app's own, into short packages such as `g1/` and `xl/`. A library can't use
+the app's classes, so `apk.py` sorts those class by class: one that names an app class, or imports a
+renamed class already found to be the app's, stays in `sources/`, and the rest go to `vendor/renamed/`.
+Retrofit's annotations are renamed too; `apk.py` reads which is which from Retrofit's own code, so the
+endpoints are still listed. On Tusky, a Mastodon client, that left 1,636 of its 7,154 decompiled
+classes as the app's and listed its 115 API endpoints.
+
+A map of decompiled code is less precise than a map of source. Renamed classes and methods keep the
+build's short names, some methods don't decompile, Kotlin comes out as Java, every cited line is in
+jadx's output, and there are no links to the code. jadx makes most members public, so a decompiled app
+has many public definitions for its size: `overview` or `standard` depth suits it better than `deep`.
 Topo doesn't check that you may decompile a package: that's your responsibility, as
 [`TERMS.md`](TERMS.md) says.
 

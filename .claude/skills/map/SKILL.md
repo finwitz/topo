@@ -71,7 +71,8 @@ the Topo repository or the mapped ones.
    native code. Draw an "Android system" outside box for the components to be called from, the hosts
    and libraries the code uses as outside boxes, and map `sources/` and `resources/`, not `vendor/`.
    If `android.md` says the build was obfuscated, say so to the user: boxes over one-letter classes
-   describe what the code does, not what it was called.
+   describe what the code does, not what it was called. jadx makes most members public, so suggest
+   `overview` or `standard` for an app package when the user hasn't chosen a depth for this map.
 2. **Orient.** Read `ORIENT.md`, then the docs it lists, the manifests and deploy files, the entry points,
    and the outside services they name: enough to draw the subsystems and split the work, no more. Don't
    read the source files one by one: the mapping agents read every file they own, so reading them here

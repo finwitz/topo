@@ -18,7 +18,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
-    <application android:name="com.acme.shop.ShopApp" android:allowBackup="true" android:usesCleartextTraffic="true">
+    <application android:name="com.acme.shop.ShopApp" android:label="@string/app_name" android:allowBackup="true" android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -28,7 +28,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
         <activity android:name="com.acme.shop.ItemActivity">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
-                <data android:scheme="https" android:host="shop.acme.test" android:pathPrefix="/item"/>
+                <data android:scheme="https" android:host="@string/link_host" android:pathPrefix="/item"/>
             </intent-filter>
         </activity>
         <service android:name="com.acme.shop.sync.SyncService" android:exported="false"/>
@@ -62,9 +62,47 @@ public interface ShopApi {
 }
 """
 
+# what R8 makes of an API interface and of Retrofit: renamed packages, renamed annotations
+RENAMED_API = """package sg;
+
+import com.acme.shop.Item;
+
+/* loaded from: classes.dex */
+public interface c {
+    @zl.f("api/v1/items")
+    Object listItems(Continuation<? super Item> continuation);
+
+    @zl.h(hasBody = true, method = "DELETE", path = "api/v1/cart")
+    Object clearCart(@zl.a Cart cart);
+}
+"""
+
+RETROFIT_PARSER = """package xl;
+
+final class q {
+    void parse(Annotation annotation2) {
+        if (annotation2 == null) {
+            throw u0.m(method, null, "HTTP method annotation is required (e.g., @GET, @POST, etc.).", new Object[0]);
+        }
+        if (annotation2 instanceof zl.b) {
+            l0Var.b("DELETE", ((zl.b) annotation2).value(), false);
+        } else if (annotation2 instanceof zl.f) {
+            l0Var.b("GET", ((zl.f) annotation2).value(), false);
+        } else if (annotation2 instanceof zl.o) {
+            l0Var.b("POST", ((zl.o) annotation2).value(), true);
+        } else if (annotation2 instanceof zl.h) {
+            zl.h hVar2 = (zl.h) annotation2;
+            l0Var.b(hVar2.method(), hVar2.path(), hVar2.hasBody());
+        }
+    }
+}
+"""
+
 TREE = {
     "resources/AndroidManifest.xml": MANIFEST,
-    "resources/res/values/strings.xml": '<resources><string name="api">https://api.acme.test/v1/</string></resources>\n',
+    "resources/res/values/strings.xml": '<resources><string name="api">https://api.acme.test/v1/</string>\n'
+                                        '<string name="link_host">shop.acme.test</string>\n'
+                                        '<string name="about">See https://acme.test, or mail us.</string></resources>\n',
     "resources/res/drawable/logo.png": b"\x89PNG\r\n\x1a\n\0\0\0binary",
     "resources/lib/arm64-v8a/libscanner.so": b"\x7fELF\0\0binary",
     "sources/com/acme/shop/MainActivity.java": "package com.acme.shop;\n\npublic class MainActivity {\n}\n",
@@ -74,7 +112,13 @@ TREE = {
     "sources/com/acme/shop/sync/SyncService.java": "package com.acme.shop.sync;\n\npublic class SyncService {\n}\n",
     "sources/com/acme/shop/data/Files.java": "package com.acme.shop.data;\n\npublic class Files {\n}\n",
     "sources/com/acme/shop/net/ShopApi.java": API,
-    "sources/a/b.java": "package a;\n\npublic class b {\n}\n",
+    "sources/a/b.java": "package a;\n\npublic class b {\n}\n",   # a renamed library class
+    "sources/sg/c.java": RENAMED_API,                                # renamed, but uses the app's classes
+    "sources/sg/z.java": "package sg;\n\nfinal class z {\n    int c;\n}\n",   # a library class R8 put beside it
+    "sources/ab/d.java": "package ab;\n\nimport sg.c;\n\npublic final class d {\n    c api;\n}\n",   # uses sg
+    "sources/zl/f.java": "package zl;\n\npublic @interface f {\n    String value() default \"\";\n}\n",
+    "sources/xl/q.java": RETROFIT_PARSER,
+    "sources/com/canhub/cropper/Cropper.java": "package com.canhub.cropper;\n\npublic class Cropper {\n}\n",
     "sources/androidx/work/impl/background/systemjob/SystemJobService.java": "package androidx.work;\n",
     "sources/androidx/core/app/Core.java": "package androidx.core.app;\n",
     "sources/okhttp3/OkHttpClient.java": "package okhttp3;\n",
@@ -132,10 +176,15 @@ class ApkTest(unittest.TestCase):
         dest = os.path.join(self.tmp, "out")
         info = apk.decompile(self.package, dest, self.jadx)
         self.assertEqual((info["package"], info["version"], info["own"]), ("com.acme.shop", "1.2.3", ["com/acme/"]))
-        self.assertEqual(info["libraries"], {"androidx.core": 1, "androidx.work": 1, "kotlin": 1, "okhttp3": 1})
+        self.assertEqual(info["libraries"], {"androidx.core": 1, "androidx.work": 1, "com.canhub": 1, "kotlin": 1,
+                                             "okhttp3": 1})
+        self.assertEqual(info["renamed"], {"packages": 5, "app_packages": 2, "app_files": 2, "other_files": 4})
+        self.assertEqual(info["retrofit_annotations"], {"zl.b": "DELETE", "zl.f": "GET", "zl.o": "POST", "zl.h": "HTTP"})
         self.assertEqual(info["native"], ["lib/arm64-v8a/libscanner.so"])
         self.assertEqual((info["binary_left_out"], info["jadx_errors"]), (2, 3))
-        for kept in ("sources/com/acme/shop/MainActivity.java", "sources/a/b.java", "vendor/okhttp3/OkHttpClient.java",
+        for kept in ("sources/com/acme/shop/MainActivity.java", "sources/sg/c.java", "sources/ab/d.java",
+                     "vendor/renamed/a/b.java", "vendor/renamed/zl/f.java", "vendor/renamed/sg/z.java", "vendor/com/canhub/cropper/Cropper.java",
+                     "vendor/okhttp3/OkHttpClient.java",
                      "resources/AndroidManifest.xml", "resources/res/values/strings.xml", apk.MARK):
             self.assertTrue(os.path.exists(os.path.join(dest, kept)), kept)
         for gone in ("sources/okhttp3", "resources/res/drawable/logo.png", "resources/lib"):
@@ -180,8 +229,13 @@ class ApkTest(unittest.TestCase):
                 "- `POST /orders` ShopApi.placeOrder",
                 "- `DELETE cart` ShopApi.clearCart",
                 "- `GET (@Url: set by the caller)` ShopApi.fetch",
+                "- `GET api/v1/items` c.listItems: `sources/sg/c.java:7`",
+                "- `DELETE api/v1/cart` c.clearCart",
+                "The build renamed 5 packages. 2 of their classes, in 2 packages, use the app's classes, so they are its own "
+                "and are in `sources/`; the other 4 are in `vendor/renamed/`",
+                "- `acme.test` (1)",
                 "- `api.acme.test` (2), first at `sources/com/acme/shop/ShopApp.java:4`",
-                "Libraries in `vendor/` (4): androidx.core (1 file), androidx.work (1 file)",
+                "Libraries in `vendor/` (5): androidx.core (1 file), androidx.work (1 file)",
                 "`libscanner.so`",
                 "`usesCleartextTraffic=true`, `allowBackup=true`",
                 "jadx reported 3 errors"):
@@ -194,7 +248,8 @@ class ApkTest(unittest.TestCase):
         self.assertIn("`POST /orders`", part)
         self.assertNotIn("MainActivity", part)
         self.assertNotIn("Permissions", part)
-        self.assertEqual(apk.markdown(dest, wanted={"sources/a/b.java"}), "")
+        self.assertEqual(apk.markdown(dest, wanted={"sources/ab/d.java"}), "")
+        self.assertNotIn("acme.test,", text)   # punctuation after an address isn't part of the host
 
     def test_init_maps_an_app_package(self):
         out = os.path.join(self.tmp, "map")
@@ -220,11 +275,12 @@ class ApkTest(unittest.TestCase):
                            "rest": {"app": "", "parents": ["app:acme-shop"], "prefixes": ["rest"], "budget": 50,
                                     "own": ["sources/com/acme/shop/MainActivity.java", "sources/com/acme/shop/ItemActivity.java",
                                             "sources/com/acme/shop/ShopApp.java", "sources/com/acme/shop/sync/",
-                                            "sources/com/acme/shop/data/", "sources/a/", "resources/", apk.MARK]}}}
+                                            "sources/com/acme/shop/data/", "sources/sg/", "sources/ab/", "resources/",
+                                            apk.MARK]}}}
         Path(out, "areas.json").write_text(json.dumps(areas), encoding="utf-8")
         b = tool("brief.py", os.path.join(out, "areas.json"))
         self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
-        self.assertIn("4 file(s) in vendored folders, left unowned", b.stdout)
+        self.assertIn("9 file(s) in vendored folders, left unowned", b.stdout)
         self.assertNotIn("vendor/okhttp3", b.stdout)
         net = Path(out, "briefs", "net.md").read_text(encoding="utf-8").split("## Android app")[1]
         self.assertIn("`POST /orders` ShopApi.placeOrder", net)

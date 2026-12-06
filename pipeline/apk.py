@@ -14,16 +14,19 @@ newer version of the package replaces its files as a new commit, so drift.py and
 which boxes the new version changed. DIR holds:
 
   sources/        the app's own classes as Java (jadx writes Kotlin as Java too)
-  vendor/         the libraries the package bundles (androidx, Kotlin's, OkHttp...), by package; Topo counts
-                  vendor/ as third-party code, so they aren't mapped as the app's own
+  vendor/         the libraries the package bundles (androidx, Kotlin's, OkHttp...), by package, and in
+                  vendor/renamed/ the packages an obfuscating build renamed (g1/, xl/) that aren't the app's;
+                  Topo counts vendor/ as third-party code, so none of it is mapped as the app's own
   resources/      AndroidManifest.xml, res/ and assets/: text files only (images and native code left out)
   TOPO_APK.json   the package's file name, sha256, package name and version, the libraries moved to vendor/,
-                  the native libraries and how many binary files were left out
+                  the renamed packages, Retrofit's renamed annotations, the native libraries and how many
+                  binary files were left out
 
-A package is the app's own when it shares its first two parts with the manifest's package (com.example
-for com.example.app) and a library when it starts like a known library's; a package that is neither,
-such as the one-letter packages of an obfuscated build, stays in sources/. Decompiled code is not the
-source: names the build obfuscated stay short (a.b.c), some methods don't decompile, and every line
+The app's own code is its packages that share their first two parts with the manifest's package
+(com.example for com.example.app), and any other package whose code uses the app's classes: a library
+can't, so that holds class by class for the packages an obfuscating build (R8, ProGuard) renamed too,
+followed through the renamed classes that import those. Everything else is a library's. Decompiled code is not the source:
+names the build obfuscated stay short (a.b.c), some methods don't decompile, and every line
 number is jadx's. Topo doesn't check that you may decompile a package: that is yours to know (TERMS.md).
 """
 import argparse
@@ -54,8 +57,12 @@ org/joda org/threeten com/caverock com/yalantis de/greenrobot io/opentelemetry o
 NOT_HOSTS = {"schemas.android.com", "www.w3.org", "xmlpull.org", "ns.adobe.com", "xml.org", "www.apache.org",
              "apache.org", "json-schema.org", "www.example.com", "example.com", "localhost"}
 VERBS = "GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS"
-RETROFIT = re.compile(r'@(' + VERBS + r')\(\s*(?:value\s*=\s*)?"([^"]*)"\s*\)|@(' + VERBS + r')\b(?!\()')
-RETROFIT_HTTP = re.compile(r'@HTTP\(([^)]*)\)')
+# Retrofit's annotation classes and the HTTP method each declares; "HTTP" is @HTTP(method=, path=)
+RETROFIT = {**{f"retrofit2.http.{v}": v for v in VERBS.split("|")}, "retrofit2.http.HTTP": "HTTP"}
+ANNOTATION = re.compile(r'@([\w.$]+)(\(((?:[^()"]|"[^"]*")*)\))?')
+RENAMED = re.compile(r"^[a-z][a-z0-9]{0,2}$")   # a top-level package the build renamed: g1, ck, xl
+# an import of a class in a renamed package; imports name a class exactly, where `c.a(...)` may be a local variable
+RENAMED_IMPORT = re.compile(r"^import\s+([a-z][a-z0-9]{0,2}\.[\w$]+)", re.M)
 URL = re.compile(r'(?<![\w.])(https?://[^\s"\'<>\\]+)')
 
 
@@ -86,16 +93,19 @@ def own_prefixes(package, application=None):
         out.append("/".join(package.split(".")[:2]) + "/")
     if application and "." in application:
         prefix = "/".join(application.split(".")[:-1][:2]) + "/"
-        if prefix not in out and not is_library(prefix, out):
+        if prefix not in out and not any(prefix.startswith(lib) for lib in LIBRARIES):
             out.append(prefix)
     return out
 
 
-def is_library(folder, own):
-    """Whether a package folder, as "a/b/c/", holds a bundled library rather than the app's own code."""
-    if any(folder.startswith(o) for o in own):
-        return False
-    return any(folder.startswith(lib) for lib in LIBRARIES)
+def kind(folder, own):
+    """"own", "library" or "renamed" for a package folder of jadx's sources, as "a/b/c/" ("" is the default package)."""
+    if not folder or any(folder.startswith(o) for o in own):
+        return "own"
+    parts = folder.strip("/").split("/")
+    if len(parts) == 1 and RENAMED.match(parts[0]) and not any(folder.startswith(lib) for lib in LIBRARIES):
+        return "renamed"
+    return "library"
 
 
 # libraries whose next package part names the library (androidx.room, com.google.firebase)
@@ -104,9 +114,11 @@ NAMESPACES = {"android/", "androidx/", "kotlinx/", "com/google/", "com/android/"
 
 
 def library_name(folder):
-    """The library a vendored package folder belongs to, as a dotted package: androidx.room, okhttp3."""
-    lib = max((x for x in LIBRARIES if folder.startswith(x)), key=len, default=folder)
+    """The library a vendored package folder belongs to, as a dotted package: androidx.room, okhttp3, com.canhub."""
     parts = folder.strip("/").split("/")
+    lib = max((x for x in LIBRARIES if folder.startswith(x)), key=len, default=None)
+    if lib is None:   # not a known library: a reversed domain names it by two parts, anything else by one
+        return ".".join(parts[:2] if len(parts) > 1 and len(parts[0]) <= 3 else parts[:1])
     return ".".join(parts[:lib.count("/") + (1 if lib in NAMESPACES else 0)])
 
 
@@ -115,7 +127,7 @@ def run_jadx(jadx, package, out):
     if not os.path.isdir(os.path.join(out, "sources")):
         tail = (r.stderr or r.stdout).strip().splitlines()[-5:]
         raise ApkError(f"jadx wrote no sources for {package}: " + (" / ".join(tail) or f"exit {r.returncode}"))
-    m = re.search(r"errors? count:?\s*(\d+)", r.stdout + r.stderr, re.I)
+    m = re.search(r"errors?,?\s*count:?\s*(\d+)", r.stdout + r.stderr, re.I)   # "finished with errors, count: 170"
     return int(m.group(1)) if m else (-1 if r.returncode else 0)   # -1: errors, not counted
 
 
@@ -141,6 +153,7 @@ def decompile(package, dest, jadx=None):
         print(f"  decompiling {os.path.basename(package)} with jadx")
         errors = run_jadx(jadx, package, raw)
         info = arrange(raw, staged)
+        info["retrofit_annotations"] = retrofit_annotations(staged)
         info.update({"file": os.path.basename(package), "sha256": sha256(package), "jadx_errors": errors})
         with open(os.path.join(staged, MARK), "w", encoding="utf-8") as f:
             json.dump(info, f, indent=1, sort_keys=True)
@@ -149,25 +162,70 @@ def decompile(package, dest, jadx=None):
     return info
 
 
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
 def arrange(raw, staged):
-    """Sort jadx's output into sources/, vendor/ and resources/; return what TOPO_APK.json records of it."""
+    """Sort jadx's output into sources/, vendor/ and resources/; return what TOPO_APK.json records of it.
+
+    A library can't use the app's classes, so code that does is the app's own: a named package outside the app's
+    prefix that names one of its classes, and a renamed package that names one, or uses a renamed package already
+    found to be the app's. The other renamed packages, mostly bundled libraries, go to vendor/renamed/."""
     manifest_path = os.path.join(raw, "resources", "AndroidManifest.xml")
     m = read_manifest(manifest_path) if os.path.exists(manifest_path) else {}
     own = own_prefixes(m.get("package"), m.get("application"))
-    libraries, natives, binary = {}, [], 0
+    dotted = [o.replace("/", ".") for o in own]
     src = os.path.join(raw, "sources")
+    files = {}
     for d, dirs, fs in os.walk(src):
-        dirs.sort()
         folder = os.path.relpath(d, src).replace(os.sep, "/")
-        folder = "" if folder == "." else folder + "/"
-        lib = bool(folder) and is_library(folder, own)
-        for f in sorted(fs):
-            target = os.path.join(staged, "vendor" if lib else "sources", folder, f)
+        files["" if folder == "." else folder + "/"] = sorted(fs)
+    kinds = {folder: kind(folder, own) for folder in files}
+
+    def body(folder):
+        return "".join(read_text(os.path.join(src, folder, f)) for f in files[folder])
+
+    for folder in files:
+        if kinds[folder] == "library" and files[folder] and any(o in body(folder) for o in dotted):
+            kinds[folder] = "own"
+    # renamed packages, class by class: a build mixes classes of several original packages into one
+    renamed = {}
+    for folder, k in kinds.items():
+        if k == "renamed":
+            for f in files[folder]:
+                if f.endswith(".java"):
+                    renamed[folder.strip("/") + "." + f[:-5]] = folder + f
+    app, uses = set(), {}
+    for cls, rel in renamed.items():
+        text = read_text(os.path.join(src, rel))
+        if any(o in text for o in dotted):
+            app.add(cls)
+        uses[cls] = {i for i in RENAMED_IMPORT.findall(text) if i in renamed and i != cls}
+    grew = True
+    while grew:
+        grew = False
+        for cls in renamed:
+            if cls not in app and uses[cls] & app:
+                app.add(cls)
+                grew = True
+    app_files = {renamed[c] for c in app}
+    libraries, natives, binary = {}, [], 0
+    left, mine = set(), set()   # renamed packages with classes left in vendor/renamed/, and with the app's
+    for folder, names in sorted(files.items()):
+        k = kinds[folder]
+        for f in names:
+            top = {"own": "sources", "library": "vendor", "renamed": "vendor/renamed"}[k]
+            if k == "renamed":
+                top = "sources" if folder + f in app_files else top
+                (mine if top == "sources" else left).add(folder)
+            target = os.path.join(staged, top, folder, f)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            shutil.move(os.path.join(d, f), target)
-            if lib:
-                name = library_name(folder)
-                libraries[name] = libraries.get(name, 0) + 1
+            shutil.move(os.path.join(src, folder, f), target)
+        if k == "library" and names:
+            name = library_name(folder)
+            libraries[name] = libraries.get(name, 0) + len(names)
     res = os.path.join(raw, "resources")
     for d, dirs, fs in os.walk(res):
         dirs.sort()
@@ -185,7 +243,9 @@ def arrange(raw, staged):
             shutil.move(p, target)
     os.makedirs(staged, exist_ok=True)
     return {"package": m.get("package"), "version": m.get("version"), "version_code": m.get("version_code"),
-            "own": own, "libraries": dict(sorted(libraries.items())), "native": natives, "binary_left_out": binary}
+            "own": own, "libraries": dict(sorted(libraries.items())), "native": natives, "binary_left_out": binary,
+            "renamed": {"packages": len(mine | left), "app_packages": len(mine), "app_files": len(app_files),
+                        "other_files": len(renamed) - len(app_files)}}
 
 
 def replace(staged, dest):
@@ -225,6 +285,11 @@ def read_manifest(path):
     root = ET.fromstring(text)
     lines = text.splitlines()
     pkg = root.get("package") or ""
+    strings = string_resources(os.path.join(os.path.dirname(path), "res", "values", "strings.xml"))
+
+    def value(v):
+        return strings.get(v[len("@string/"):], v) if v and v.startswith("@string/") else v
+
     where, cursor = {}, 0
     for el in root.iter():   # document order: each android:name is found after the one before it
         name = el.get(A + "name")
@@ -263,8 +328,8 @@ def read_manifest(path):
         for f in el.findall("intent-filter"):
             data = []
             for d in f.findall("data"):
-                scheme, host = d.get(A + "scheme"), d.get(A + "host")
-                path = d.get(A + "path") or d.get(A + "pathPrefix") or d.get(A + "pathPattern") or ""
+                scheme, host = value(d.get(A + "scheme")), value(d.get(A + "host"))
+                path = value(d.get(A + "path") or d.get(A + "pathPrefix") or d.get(A + "pathPattern")) or ""
                 if scheme or host:
                     data.append(f"{scheme or '*'}://{host or '*'}{path}")
             filters.append({"actions": [a.get(A + "name") for a in f.findall("action")],
@@ -278,6 +343,19 @@ def read_manifest(path):
             "permission": el.get(A + "permission"), "authorities": el.get(A + "authorities"),
             "enabled": el.get(A + "enabled") != "false", "filters": filters})
     return out
+
+
+def string_resources(path):
+    """{name: text} from a decoded res/values/strings.xml, for the @string/ references a manifest makes."""
+    if not os.path.exists(path):
+        return {}
+    text = read_text(path)
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        return {}
+    try:
+        return {el.get("name"): (el.text or "") for el in ET.fromstring(text).iter("string") if el.get("name")}
+    except ET.ParseError:
+        return {}
 
 
 # ---------------------------------------------------------------- reading the code
@@ -301,27 +379,74 @@ def class_file(root, name):
     return None
 
 
-def retrofit(root):
-    """[(method, path, Interface.method, "file:line")] for every Retrofit annotation in the app's own code."""
+def header(text):
+    """(package, {simple name: imported class}) of a Java file."""
+    pkg = re.search(r"^package\s+([\w.]+);", text, re.M)
+    imports = {n.rsplit(".", 1)[-1]: n for n in re.findall(r"^import\s+([\w.$]+);", text, re.M)}
+    return (pkg.group(1) if pkg else ""), imports
+
+
+def resolve(name, pkg, imports):
+    if "." in name:
+        return name
+    return imports.get(name) or (f"{pkg}.{name}" if pkg else name)
+
+
+def retrofit_annotations(root):
+    """Retrofit's annotation classes and their HTTP methods, as RETROFIT; in a build that renamed Retrofit, read
+    from its request parser (its "instanceof <annotation>" checks, each followed by the method's name). Only the
+    renamed ones are returned."""
+    for top in ("vendor", "sources"):
+        for rel in java_files(root, top):
+            text = read_text(os.path.join(root, rel))
+            if "HTTP method annotation is required" not in text:
+                continue
+            pkg, imports = header(text)
+            lines, found = text.splitlines(), {}
+            for i, line in enumerate(lines):
+                m = re.search(r"instanceof\s+([\w.$]+)\)", line)
+                if not m:
+                    continue
+                after = " ".join(lines[i + 1:i + 3])
+                verb = re.search(r'\("(' + VERBS + r')",\s*\(\(' + re.escape(m.group(1)) + r'\)', after)
+                if verb:
+                    found[resolve(m.group(1), pkg, imports)] = verb.group(1)
+                elif re.search(r"\.method\(\),\s*\w+\.path\(\)", after):
+                    found[resolve(m.group(1), pkg, imports)] = "HTTP"
+            return {k: v for k, v in found.items() if k not in RETROFIT}
+    return {}
+
+
+def retrofit(root, renamed=None):
+    """[(method, path, Interface.method, "file:line")] for every Retrofit annotation in the app's own code;
+    renamed adds the annotation classes of a build that renamed Retrofit."""
+    names = {**RETROFIT, **(renamed or {})}
+    simple = {n.rsplit(".", 1)[-1] for n in names} | set(names)   # @GET after an import, @zl.f written out
     found = []
     for rel in java_files(root, "sources"):
-        text = open(os.path.join(root, rel), encoding="utf-8", errors="replace").read()
-        if "retrofit2.http" not in text:
+        text = read_text(os.path.join(root, rel))
+        if not any("@" + n in text for n in simple):
             continue
+        pkg, imports = header(text)
         lines, owner = text.splitlines(), None
         for i, line in enumerate(lines):
             m = re.search(r"\binterface\s+(\w+)", line)
             if m:
                 owner = m.group(1)
-            hits = []
-            for r in RETROFIT.finditer(line):
-                hits.append((r.group(1) or r.group(3), r.group(2) if r.group(1) else None))
-            for r in RETROFIT_HTTP.finditer(line):
-                method = re.search(r'method\s*=\s*"(\w+)"', r.group(1))
-                path = re.search(r'path\s*=\s*"([^"]*)"', r.group(1))
-                hits.append((method.group(1) if method else "?", path.group(1) if path else None))
-            for method, path in hits:
-                found.append((method, path if path is not None else "(@Url: set by the caller)",
+            for a in ANNOTATION.finditer(line):
+                verb = names.get(resolve(a.group(1), pkg, imports))
+                if not verb:
+                    continue
+                args = a.group(3)
+                if verb == "HTTP":
+                    method = re.search(r'method\s*=\s*"(\w+)"', args or "")
+                    path = re.search(r'path\s*=\s*"([^"]*)"', args or "")
+                    verb, path = (method.group(1) if method else "?"), (path.group(1) if path else None)
+                else:
+                    literal = re.match(r'\s*(?:value\s*=\s*)?"([^"]*)"\s*$', args or "")
+                    path = literal.group(1) if literal else None
+                where = "(@Url: set by the caller)" if args is None else f"(from {args.strip()})"
+                found.append((verb, path if path is not None else where,
                               f"{owner or os.path.basename(rel)[:-5]}.{method_name(lines, i)}", f"{rel}:{i + 1}"))
     return found
 
@@ -349,6 +474,7 @@ def hosts(root):
             for n, line in enumerate(f, 1):
                 for m in URL.finditer(line):
                     host = re.sub(r"^https?://", "", m.group(1)).split("/")[0].split("?")[0].split(":")[0].lower()
+                    host = host.rstrip(".,;)]}'")
                     if not host or host in NOT_HOSTS or "." not in host or host.endswith(".dtd"):
                         continue
                     seen = out.setdefault(host, [0, f"{rel}:{n}"])
@@ -413,7 +539,7 @@ def markdown(root, wanted=None, heading="#"):
         mpath = os.path.join(base, "resources", "AndroidManifest.xml")
         m = read_manifest(mpath) if os.path.exists(mpath) else {"components": [], "permissions": [], "flags": {}}
         comps = [(c, class_file(base, c["target"] or c["name"])) for c in m["components"]]
-        calls = retrofit(base)
+        calls = retrofit(base, info.get("retrofit_annotations"))
         own_comps = [(c, f) for c, f in comps if f and f.startswith("sources/")]
         lib_comps = [(c, f) for c, f in comps if not (f and f.startswith("sources/"))]
         if wanted is not None:
@@ -469,6 +595,13 @@ def overview(base, prefix, info, m):
     if total and short / total >= 0.3:
         facts.append(f"Obfuscated: {short:,} of {total:,} app classes have one- or two-letter names (R8 or ProGuard). "
                      "Box them by what the code does, and say in the summary that the names are the build's.")
+    r = info.get("renamed") or {}
+    if r.get("packages"):
+        facts.append(f"The build renamed {r['packages']:,} packages. {r['app_files']:,} of their classes, in "
+                     f"{r['app_packages']:,} packages, use the app's classes, so they are its own and are in "
+                     f"`{prefix}sources/`; the other {r['other_files']:,} are in `{prefix}vendor/renamed/`, mostly "
+                     "bundled libraries. A renamed class of the app's that uses none of its other classes can't be "
+                     "told from a library's, so a few may be there: read one when the app's code calls into it.")
     if info.get("jadx_errors"):
         count = f"{info['jadx_errors']:,} " if info["jadx_errors"] > 0 else ""
         facts.append(f"jadx reported {count}errors: some methods hold a `/* Code decompiled "
