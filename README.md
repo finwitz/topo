@@ -293,11 +293,12 @@ old one, so `drift.py` shows what changed between them.
 
 A release build is usually obfuscated: R8 or ProGuard renames most classes and moves them, the
 libraries' and many of the app's own, into short packages such as `g1/` and `xl/`. A library can't use
-the app's classes, so `apk.py` sorts those class by class: one that names an app class, or imports a
-renamed class already found to be the app's, stays in `sources/`, and the rest go to `vendor/renamed/`.
-Retrofit's annotations are renamed too; `apk.py` reads which is which from Retrofit's own code, so the
-endpoints are still listed. On Tusky, a Mastodon client, that left 1,636 of its 7,154 decompiled
-classes as the app's and listed its 115 API endpoints.
+the app's classes, so `apk.py` sorts the renamed classes one by one, wherever R8 put them (it moves
+some of the app's into library packages too): one that names an app class, or imports a renamed class
+already found to be the app's, stays in `sources/`, and the rest go to `vendor/`. A library class that
+kept its name is its kept API, never the app's. Retrofit's annotations are renamed too; `apk.py` reads
+which is which from Retrofit's own code, so the endpoints are still listed. On Tusky, a Mastodon
+client, that left 1,498 of its 7,154 decompiled classes as the app's and listed its 115 API endpoints.
 
 A map of decompiled code is less precise than a map of source. Renamed classes and methods keep the
 build's short names, some methods don't decompile, Kotlin comes out as Java, every cited line is in

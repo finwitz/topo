@@ -118,6 +118,9 @@ TREE = {
     "sources/ab/d.java": "package ab;\n\nimport sg.c;\n\npublic final class d {\n    c api;\n}\n",   # uses sg
     "sources/zl/f.java": "package zl;\n\npublic @interface f {\n    String value() default \"\";\n}\n",
     "sources/xl/q.java": RETROFIT_PARSER,
+    "sources/androidx/lifecycle/e0.java": "package androidx.lifecycle;\n\nimport com.acme.shop.MainActivity;\n\n"
+                                          "final class e0 {\n}\n",   # an app class R8 moved into a library package
+    "sources/androidx/lifecycle/ViewModel.java": "package androidx.lifecycle;\n\npublic abstract class ViewModel {\n}\n",
     "sources/com/canhub/cropper/Cropper.java": "package com.canhub.cropper;\n\npublic class Cropper {\n}\n",
     "sources/androidx/work/impl/background/systemjob/SystemJobService.java": "package androidx.work;\n",
     "sources/androidx/core/app/Core.java": "package androidx.core.app;\n",
@@ -176,15 +179,17 @@ class ApkTest(unittest.TestCase):
         dest = os.path.join(self.tmp, "out")
         info = apk.decompile(self.package, dest, self.jadx)
         self.assertEqual((info["package"], info["version"], info["own"]), ("com.acme.shop", "1.2.3", ["com/acme/"]))
-        self.assertEqual(info["libraries"], {"androidx.core": 1, "androidx.work": 1, "com.canhub": 1, "kotlin": 1,
-                                             "okhttp3": 1})
-        self.assertEqual(info["renamed"], {"packages": 5, "app_packages": 2, "app_files": 2, "other_files": 4})
+        self.assertEqual(info["libraries"], {"androidx.core": 1, "androidx.lifecycle": 1, "androidx.work": 1,
+                                             "com.canhub": 1, "kotlin": 1, "okhttp3": 1})
+        self.assertEqual(info["renamed"], {"packages": 5, "app_packages": 2, "app_files": 2, "in_libraries": 1,
+                                           "other_files": 4})
         self.assertEqual(info["retrofit_annotations"], {"zl.b": "DELETE", "zl.f": "GET", "zl.o": "POST", "zl.h": "HTTP"})
         self.assertEqual(info["native"], ["lib/arm64-v8a/libscanner.so"])
         self.assertEqual((info["binary_left_out"], info["jadx_errors"]), (2, 3))
         for kept in ("sources/com/acme/shop/MainActivity.java", "sources/sg/c.java", "sources/ab/d.java",
                      "vendor/renamed/a/b.java", "vendor/renamed/zl/f.java", "vendor/renamed/sg/z.java", "vendor/com/canhub/cropper/Cropper.java",
-                     "vendor/okhttp3/OkHttpClient.java",
+                     "vendor/okhttp3/OkHttpClient.java", "sources/androidx/lifecycle/e0.java",
+                     "vendor/androidx/lifecycle/ViewModel.java",
                      "resources/AndroidManifest.xml", "resources/res/values/strings.xml", apk.MARK):
             self.assertTrue(os.path.exists(os.path.join(dest, kept)), kept)
         for gone in ("sources/okhttp3", "resources/res/drawable/logo.png", "resources/lib"):
@@ -235,13 +240,14 @@ class ApkTest(unittest.TestCase):
                 "and are in `sources/`; the other 4 are in `vendor/renamed/`",
                 "- `acme.test` (1)",
                 "- `api.acme.test` (2), first at `sources/com/acme/shop/ShopApp.java:4`",
-                "Libraries in `vendor/` (5): androidx.core (1 file), androidx.work (1 file)",
+                "Libraries in `vendor/` (6): androidx.core (1 file), androidx.lifecycle (1 file), androidx.work (1 file)",
+                "1 more of the app's renamed classes were moved into library packages",
                 "`libscanner.so`",
                 "`usesCleartextTraffic=true`, `allowBackup=true`",
                 "jadx reported 3 errors"):
             self.assertIn(want, text)
         self.assertNotIn("schemas.android.com", text)
-        self.assertNotIn("Obfuscated", text)   # one short class name in eight is not an obfuscated build
+        self.assertIn("Obfuscated: 3 of 9 app classes have one- or two-letter names", text)   # sg.c, ab.d, e0
 
         # a mapping agent's part: only what is in its own files, paths from the checkout's root
         part = apk.markdown(dest, wanted={"sources/com/acme/shop/net/ShopApi.java"}, heading="##")
@@ -275,12 +281,13 @@ class ApkTest(unittest.TestCase):
                            "rest": {"app": "", "parents": ["app:acme-shop"], "prefixes": ["rest"], "budget": 50,
                                     "own": ["sources/com/acme/shop/MainActivity.java", "sources/com/acme/shop/ItemActivity.java",
                                             "sources/com/acme/shop/ShopApp.java", "sources/com/acme/shop/sync/",
-                                            "sources/com/acme/shop/data/", "sources/sg/", "sources/ab/", "resources/",
+                                            "sources/com/acme/shop/data/", "sources/sg/", "sources/ab/", "sources/androidx/",
+                                            "resources/",
                                             apk.MARK]}}}
         Path(out, "areas.json").write_text(json.dumps(areas), encoding="utf-8")
         b = tool("brief.py", os.path.join(out, "areas.json"))
         self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
-        self.assertIn("9 file(s) in vendored folders, left unowned", b.stdout)
+        self.assertIn("10 file(s) in vendored folders, left unowned", b.stdout)
         self.assertNotIn("vendor/okhttp3", b.stdout)
         net = Path(out, "briefs", "net.md").read_text(encoding="utf-8").split("## Android app")[1]
         self.assertIn("`POST /orders` ShopApi.placeOrder", net)

@@ -24,8 +24,9 @@ which boxes the new version changed. DIR holds:
 
 The app's own code is its packages that share their first two parts with the manifest's package
 (com.example for com.example.app), and any other package whose code uses the app's classes: a library
-can't, so that holds class by class for the packages an obfuscating build (R8, ProGuard) renamed too,
-followed through the renamed classes that import those. Everything else is a library's. Decompiled code is not the source:
+can't, so that holds class by class for the classes an obfuscating build (R8, ProGuard) renamed, in the
+packages it renamed and in library packages it moved them into, followed through the renamed classes
+that import those. Everything else is a library's. Decompiled code is not the source:
 names the build obfuscated stay short (a.b.c), some methods don't decompile, and every line
 number is jadx's. Topo doesn't check that you may decompile a package: that is yours to know (TERMS.md).
 """
@@ -61,8 +62,9 @@ VERBS = "GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS"
 RETROFIT = {**{f"retrofit2.http.{v}": v for v in VERBS.split("|")}, "retrofit2.http.HTTP": "HTTP"}
 ANNOTATION = re.compile(r'@([\w.$]+)(\(((?:[^()"]|"[^"]*")*)\))?')
 RENAMED = re.compile(r"^[a-z][a-z0-9]{0,2}$")   # a top-level package the build renamed: g1, ck, xl
-# an import of a class in a renamed package; imports name a class exactly, where `c.a(...)` may be a local variable
-RENAMED_IMPORT = re.compile(r"^import\s+([a-z][a-z0-9]{0,2}\.[\w$]+)", re.M)
+RENAMED_CLASS = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,2}$")   # a class name the build shortened: b, c1, Ab
+# an import names a class exactly, where `c.a(...)` may as well be a local variable
+IMPORT = re.compile(r"^import\s+([\w.$]+);", re.M)
 URL = re.compile(r'(?<![\w.])(https?://[^\s"\'<>\\]+)')
 
 
@@ -170,9 +172,11 @@ def read_text(path):
 def arrange(raw, staged):
     """Sort jadx's output into sources/, vendor/ and resources/; return what TOPO_APK.json records of it.
 
-    A library can't use the app's classes, so code that does is the app's own: a named package outside the app's
-    prefix that names one of its classes, and a renamed package that names one, or uses a renamed package already
-    found to be the app's. The other renamed packages, mostly bundled libraries, go to vendor/renamed/."""
+    A library can't use the app's classes, so outside the app's own packages a class that names one of them is
+    the app's, and so is one that imports a class already found to be the app's. Only classes an obfuscating build
+    renamed (a short name, or any class in a renamed package) are candidates: R8 moves the app's renamed classes
+    into library packages too, while a library class that kept its name is its kept API. The other classes are
+    the libraries': renamed packages go to vendor/renamed/, named ones to vendor/."""
     manifest_path = os.path.join(raw, "resources", "AndroidManifest.xml")
     m = read_manifest(manifest_path) if os.path.exists(manifest_path) else {}
     own = own_prefixes(m.get("package"), m.get("application"))
@@ -183,49 +187,43 @@ def arrange(raw, staged):
         folder = os.path.relpath(d, src).replace(os.sep, "/")
         files["" if folder == "." else folder + "/"] = sorted(fs)
     kinds = {folder: kind(folder, own) for folder in files}
-
-    def body(folder):
-        return "".join(read_text(os.path.join(src, folder, f)) for f in files[folder])
-
-    for folder in files:
-        if kinds[folder] == "library" and files[folder] and any(o in body(folder) for o in dotted):
-            kinds[folder] = "own"
-    # renamed packages, class by class: a build mixes classes of several original packages into one
-    renamed = {}
+    candidates = {}   # dotted class name: its file, for each class that may be the app's
     for folder, k in kinds.items():
-        if k == "renamed":
-            for f in files[folder]:
-                if f.endswith(".java"):
-                    renamed[folder.strip("/") + "." + f[:-5]] = folder + f
+        for f in files[folder]:
+            if k != "own" and f.endswith(".java") and (k == "renamed" or RENAMED_CLASS.match(f[:-5])):
+                candidates[folder.replace("/", ".") + f[:-5]] = folder + f
     app, uses = set(), {}
-    for cls, rel in renamed.items():
+    for cls, rel in candidates.items():
         text = read_text(os.path.join(src, rel))
         if any(o in text for o in dotted):
             app.add(cls)
-        uses[cls] = {i for i in RENAMED_IMPORT.findall(text) if i in renamed and i != cls}
+        uses[cls] = {i for i in IMPORT.findall(text) if i in candidates and i != cls}
     grew = True
     while grew:
         grew = False
-        for cls in renamed:
+        for cls in candidates:
             if cls not in app and uses[cls] & app:
                 app.add(cls)
                 grew = True
-    app_files = {renamed[c] for c in app}
+    app_files = {candidates[c] for c in app}
     libraries, natives, binary = {}, [], 0
-    left, mine = set(), set()   # renamed packages with classes left in vendor/renamed/, and with the app's
+    left, mine, in_libraries = set(), set(), 0   # renamed packages with library classes, with the app's
     for folder, names in sorted(files.items()):
         k = kinds[folder]
         for f in names:
-            top = {"own": "sources", "library": "vendor", "renamed": "vendor/renamed"}[k]
+            if k == "own" or folder + f in app_files:
+                top = "sources"
+                in_libraries += k == "library"
+            else:
+                top = "vendor/renamed" if k == "renamed" else "vendor"
+                if k == "library":
+                    name = library_name(folder)
+                    libraries[name] = libraries.get(name, 0) + 1
             if k == "renamed":
-                top = "sources" if folder + f in app_files else top
                 (mine if top == "sources" else left).add(folder)
             target = os.path.join(staged, top, folder, f)
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.move(os.path.join(src, folder, f), target)
-        if k == "library" and names:
-            name = library_name(folder)
-            libraries[name] = libraries.get(name, 0) + len(names)
     res = os.path.join(raw, "resources")
     for d, dirs, fs in os.walk(res):
         dirs.sort()
@@ -244,8 +242,10 @@ def arrange(raw, staged):
     os.makedirs(staged, exist_ok=True)
     return {"package": m.get("package"), "version": m.get("version"), "version_code": m.get("version_code"),
             "own": own, "libraries": dict(sorted(libraries.items())), "native": natives, "binary_left_out": binary,
-            "renamed": {"packages": len(mine | left), "app_packages": len(mine), "app_files": len(app_files),
-                        "other_files": len(renamed) - len(app_files)}}
+            "renamed": {"packages": len(mine | left), "app_packages": len(mine),
+                        "app_files": len(app_files) - in_libraries, "in_libraries": in_libraries,
+                        "other_files": sum(len(files[f]) for f in files if kinds[f] == "renamed")
+                        - (len(app_files) - in_libraries)}}
 
 
 def replace(staged, dest):
@@ -597,10 +597,12 @@ def overview(base, prefix, info, m):
                      "Box them by what the code does, and say in the summary that the names are the build's.")
     r = info.get("renamed") or {}
     if r.get("packages"):
+        moved = (f" {r['in_libraries']:,} more of the app's renamed classes were moved into library packages, and "
+                 "are in `sources/` under those packages' names." if r.get("in_libraries") else "")
         facts.append(f"The build renamed {r['packages']:,} packages. {r['app_files']:,} of their classes, in "
                      f"{r['app_packages']:,} packages, use the app's classes, so they are its own and are in "
                      f"`{prefix}sources/`; the other {r['other_files']:,} are in `{prefix}vendor/renamed/`, mostly "
-                     "bundled libraries. A renamed class of the app's that uses none of its other classes can't be "
+                     f"bundled libraries.{moved} A renamed class of the app's that uses none of its other classes can't be "
                      "told from a library's, so a few may be there: read one when the app's code calls into it.")
     if info.get("jadx_errors"):
         count = f"{info['jadx_errors']:,} " if info["jadx_errors"] > 0 else ""
