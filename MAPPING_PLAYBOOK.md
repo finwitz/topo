@@ -30,7 +30,10 @@ git -C ~/<repo-c> archive <commit> | tar -x -C /tmp/checkout/<repo-c>
 ```
 
 For a new map, `python3 -I pipeline/init.py <repo> [<repo> ...] [--name <name>]` does all of this in
-one step. It takes local clones or git URLs and writes the map folder (`~/topo-maps/<name>/` by
+one step. It takes local clones, git URLs or Android app packages (an `.apk` or `.aab` is decompiled with
+jadx by `pipeline/apk.py` into a git repository under the map's `clones/`, with `android.md` listing its
+manifest components, permissions, deep links, Retrofit endpoints, hosts, libraries and native code) and
+writes the map folder (`~/topo-maps/<name>/` by
 default, outside this repository): `topo.config.json` with every repository at its HEAD commit,
 `skeleton.json` with one box per application and the outside-services region, `clones.json` (where
 each repository is cloned on this machine), the read-only `checkout/`, and `ORIENT.md`, which lists

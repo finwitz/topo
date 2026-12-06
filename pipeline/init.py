@@ -3,8 +3,9 @@
 usage: python3 -I pipeline/init.py REPO [REPO ...] [--name NAME] [--title TITLE] [--out DIR]
                                   [--depth overview|standard|deep|<a depth of this machine's>]
 
-Each REPO is a local git clone or a git URL; a URL is cloned once, shallow, into DIR/clones/. The map
-folder (default ~/topo-maps/<name>, outside this repository) gets:
+Each REPO is a local git clone, a git URL, or an Android app package (.apk or .aab). A URL is cloned once,
+shallow, into DIR/clones/; a package is decompiled there with jadx by apk.py, as a git repository of one
+commit. The map folder (default ~/topo-maps/<name>, outside this repository) gets:
 
   topo.config.json  the title, one region per application and one for outside services, and every
                     repository at its HEAD commit, with links into the code when its remote is on
@@ -16,6 +17,8 @@ folder (default ~/topo-maps/<name>, outside this repository) gets:
   ORIENT.md         per repository: languages, the largest folders, manifests, entry points and docs,
                     and how many mapping agents its size suggests
   unity.md          in a Unity project, which scripts each scene, prefab and ScriptableObject asset holds
+  android.md        for an app package, its manifest's components, permissions and deep links, the HTTP
+                    endpoints it calls, the hosts it names and the libraries and native code it bundles
 
 Only committed files are mapped, and nothing in a clone is changed: a clone with uncommitted changes
 gets a warning. It stops if DIR already holds a map (refresh that one with the refresh skill).
@@ -227,8 +230,14 @@ def main():
     a = ap.parse_args()
 
     # resolve every repository first: a URL is cloned, a path is read where it is
-    specs = []
+    specs, packages = [], {}
     for spec in a.repos:
+        import apk
+        if spec.lower().endswith(apk.PACKAGES) and os.path.isfile(os.path.expanduser(spec)):
+            path = os.path.abspath(os.path.expanduser(spec))
+            packages[path] = True
+            specs.append((spec, path, os.path.splitext(os.path.basename(path))[0]))
+            continue
         if is_url(spec):
             base = re.split(r"[/\\:]", re.sub(r"\.git/?$", "", spec.rstrip("/\\")))[-1]   # a file:// URL on Windows has backslashes
             specs.append((spec, None, base))
@@ -255,7 +264,18 @@ def main():
         while key in keys:
             key += "-2"
         keys.add(key)
-        if top is None:
+        package = top if top in packages else None
+        if package:
+            import apk
+            top = os.path.join(out, "clones", key[4:])
+            try:
+                decoded = apk.decompile(package, top)
+            except apk.ApkError as e:
+                sys.exit(f"init: {e}")
+            what = " ".join(x for x in (decoded.get("package"), decoded.get("version")) if x)
+            packages[top] = f"decompiled from {os.path.basename(package)}" + (f" ({what})" if what else "") + \
+                            f", sha256 {decoded['sha256'][:12]}"
+        elif top is None:
             top = os.path.join(out, "clones", key[4:])
             if not os.path.isdir(top):
                 print(f"  cloning {spec} (shallow) -> {top}")
@@ -274,9 +294,10 @@ def main():
         web = web_remote(remote)
         where = web[2] if web else None
         date = git(top, "log", "-1", "--format=%cs")
+        note = (f"mapped from its app package, {packages[top]}." if package else
+                f"mapped from its source code ({where or base} {branch}, last commit {date}).")
         repos.append({"key": key, "name": base, "url": web[1] if web else None, "commit": commit,
-                      "note": f"mapped from its source code ({where or base} {branch}, last commit {date}).",
-                      "date": date, "where": where})
+                      "note": note, "date": date, "where": where, "package": bool(package)})
         if web and web[0] != "github":
             repos[-1]["host"] = web[0]
         clones[key] = top
@@ -296,7 +317,8 @@ def main():
         "generated": f"{datetime.date.today().day} {month}",
         "repos": [{k: r[k] for k in ("key", "name", "url", "host", "commit", "prefix", "note") if k in r} for r in repos],
         "regions": [],
-        "apps": {r["key"]: {"provenance": f"Mapped from source · {month}"} for r in repos},
+        "apps": {r["key"]: {"provenance": f"{'Decompiled from its app package' if r['package'] else 'Mapped from source'} · {month}"}
+                 for r in repos},
         "owners": [],
         "endpoint_fallback": {},
         "prefix_fallback": {},
@@ -319,7 +341,8 @@ def main():
     for r, s in zip(repos, surveys):
         summary = first_sentence(os.path.join(checkout, r.get("prefix", "").rstrip("/")))
         node = {"id": r["key"], "parent": None, "name": r["name"], "kind": "app",
-                "summary": summary or f"{r['name']}, mapped from its source code."}
+                "summary": summary or f"{r['name']}, " + ("decompiled from its app package." if r["package"] else
+                                                          "mapped from its source code.")}
         if r["where"]:
             node["repo"] = r["where"]
         nodes.append(node)
@@ -338,6 +361,15 @@ def main():
         text += ("## Unity\n\n`unity.md` lists which scripts each scene, prefab and ScriptableObject asset holds; "
                  "brief.py gives each agent the part for its files. Unity calls methods such as `Update` by name: "
                  "draw them as calls from the engine's outside box.\n")
+    import apk
+    android = apk.markdown(checkout)
+    if android:   # an app package: Android starts its components by name from the manifest, which isn't code
+        open(os.path.join(out, "android.md"), "w", encoding="utf-8").write(android)
+        text += ("## Android app package\n\nThe code was decompiled with jadx: it is jadx's Java, not the source. "
+                 "`android.md` lists the manifest's components, permissions and deep links, the HTTP endpoints the "
+                 "app calls and the hosts it names; brief.py gives each agent the part for its files. Android starts "
+                 "activities, services, receivers and providers by name: draw them as calls from an Android system "
+                 "outside box. Map `sources/` and `resources/`; `vendor/` holds the bundled libraries.\n")
     open(os.path.join(out, "ORIENT.md"), "w", encoding="utf-8").write(text)
 
     for r, s in zip(repos, surveys):

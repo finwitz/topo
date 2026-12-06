@@ -1,6 +1,6 @@
 ---
 name: map
-description: Map one or more repositories into a Topo map, a zoomable page of the whole system checked against its code, with parallel agents, from a repository path or git URL to a validated page. Use when asked to map, chart, draw or visualize a repository or a set of them, add a repository to a map, or run system discovery.
+description: Map one or more repositories into a Topo map, a zoomable page of the whole system checked against its code, with parallel agents, from a repository path, git URL or Android app package (.apk, .aab) to a validated page. Use when asked to map, chart, draw or visualize a repository, a set of them or an Android app, add a repository to a map, or run system discovery.
 ---
 
 # Map repositories into Topo
@@ -15,7 +15,11 @@ every step. The slice format is `<topo>/pipeline/SCHEMA.md`; read it before writ
 detail behind each step is in `<topo>/MAPPING_PLAYBOOK.md`: open the section for a step only if this
 file leaves you unsure, since everything you read here is paid for again on every later turn.
 
-The input is one or more repositories: local clones or git URLs. If the user gave none, map the
+The input is one or more repositories: local clones or git URLs. An Android app package (`.apk` or
+`.aab`) counts as one: `init.py` decompiles it with jadx into a git repository of its own under
+`<map>/clones/`. That needs jadx on the PATH (on a Mac, `brew install jadx`, which needs Java); if
+`init.py` says it is missing, tell the user and stop. Don't ask whether they may decompile the package:
+that is theirs to know, as `<topo>/TERMS.md` says. If the user gave none, map the
 repository they are working in (the current folder) when it is one, and otherwise ask which
 repositories to map, and what to call the map when there are several. The map folder is
 `~/topo-maps/<name>/` unless the user names another (`--out`); it stays outside the mapped
@@ -61,7 +65,13 @@ the Topo repository or the mapped ones.
 1. **Start the map.** `python3 -I <topo>/pipeline/init.py <repo> [<repo> ...] [--name <name>] [--out <folder>] [--depth <depth>]`
    writes `topo.config.json`, `skeleton.json`, `clones.json`, a read-only `checkout/` from `git archive`
    at each repository's HEAD, and `ORIENT.md`. Tell the user if it warns about uncommitted changes:
-   only committed work is mapped. Never map from a working tree.
+   only committed work is mapped. Never map from a working tree. For an app package it also writes
+   `android.md`: the manifest's components (the entry points Android calls by name), permissions, deep
+   links, the endpoints its Retrofit interfaces call, the hosts it names, and its bundled libraries and
+   native code. Draw an "Android system" outside box for the components to be called from, the hosts
+   and libraries the code uses as outside boxes, and map `sources/` and `resources/`, not `vendor/`.
+   If `android.md` says the build was obfuscated, say so to the user: boxes over one-letter classes
+   describe what the code does, not what it was called.
 2. **Orient.** Read `ORIENT.md`, then the docs it lists, the manifests and deploy files, the entry points,
    and the outside services they name: enough to draw the subsystems and split the work, no more. Don't
    read the source files one by one: the mapping agents read every file they own, so reading them here
