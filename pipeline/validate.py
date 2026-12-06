@@ -208,7 +208,8 @@ def main(paths):
         if nd.get("kind") == "app":
             err(where, "kind 'app' is reserved for the skeleton")
         name = nd.get("name", "")
-        if len(name) > 48:
+        # an endpoint is named by its method and path, which can't be shortened without being wrong
+        if len(name) > 48 and not (nid.startswith("ep:") and nid.split(" ", 1)[-1] == name):
             warn(where, f"name longer than 48 chars ({len(name)})")
         s = nd.get("summary", "")
         if not s or len(s) > 200:
