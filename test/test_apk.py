@@ -81,12 +81,29 @@ TREE = {
     "sources/kotlin/Unit.java": "package kotlin;\n",
 }
 
-FAKE_JADX = """#!/bin/sh
-# a stand-in for jadx: jadx -d OUT PACKAGE copies the fixed tree to OUT
-[ -n "$FAKE_JADX_FAIL" ] && { echo "ERROR - something broke" >&2; exit 1; }
-mkdir -p "$2" && cp -R "{tree}/." "$2/"
-echo "INFO  - done, errors count: 3"
+# a stand-in for jadx, in Python so it runs on Windows too: jadx -d OUT PACKAGE copies the fixed tree to OUT
+FAKE_JADX = """import os, shutil, sys
+if os.environ.get("FAKE_JADX_FAIL"):
+    sys.stderr.write("ERROR - something broke\\n")
+    sys.exit(1)
+shutil.copytree(sys.argv[3], sys.argv[2], dirs_exist_ok=True)
+print("INFO  - done, errors count: 3")
 """
+
+
+def fake_jadx(folder, tree):
+    """Install the stand-in in folder as jadx (jadx.bat on Windows, as jadx itself installs); return its path."""
+    script = os.path.join(folder, "fake_jadx.py")
+    Path(script).write_text(FAKE_JADX, encoding="utf-8")
+    if os.name == "nt":
+        launcher = os.path.join(folder, "jadx.bat")
+        Path(launcher).write_text(f'@"{sys.executable}" "{script}" %1 %2 "{tree}"\n', encoding="utf-8")
+    else:
+        launcher = os.path.join(folder, "jadx")
+        Path(launcher).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$1" "$2" "{tree}"\n',
+                                  encoding="utf-8")
+        os.chmod(launcher, 0o755)
+    return launcher
 
 
 def write(root, files):
@@ -103,9 +120,7 @@ class ApkTest(unittest.TestCase):
         write(tree, TREE)
         self.bin = os.path.join(self.tmp, "bin")
         os.makedirs(self.bin)
-        self.jadx = os.path.join(self.bin, "jadx")
-        Path(self.jadx).write_text(FAKE_JADX.replace("{tree}", tree), encoding="utf-8")
-        os.chmod(self.jadx, 0o755)
+        self.jadx = fake_jadx(self.bin, tree)
         self.package = os.path.join(self.tmp, "acme-shop.apk")
         Path(self.package).write_bytes(b"PK\3\4 not really a zip")
 
