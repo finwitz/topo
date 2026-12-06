@@ -14,12 +14,14 @@ The areas file (keep it in the private folder: it names the client's paths):
      "<engagement area>": {"kind": "engagement", "engagement": "<slug>", "name": "<display name>",
                 "repo": "~/path/to/clone", "app": "<repo folder>/", "start": "...", "extra": "..."}}}
 
-For code areas it checks that no file is owned twice and lists files nobody owns, so every file gets
+For code areas it checks that no file is owned twice and lists files nobody owns (files in vendored folders
+are only counted), so every file gets
 at most one box. It flags an area far larger than the median one (the map finishes when it does), and
 a split into more areas than the depth suggests: such a map is held to the suggested number's floors. Each brief is the playbook's template, filled in: SCHEMA and skeleton first, owned
 files, other areas' files, the routes in the area's files, the must-cover list, flows, the rules, the
 validate command, the reply format (findings with path:line), and in a Unity project the scripts each
-scene, prefab and ScriptableObject asset in the area's files holds (unity.py). Agents write slices to "slices";
+scene, prefab and ScriptableObject asset in the area's files holds (unity.py), and in a decompiled Android app
+the manifest components and Retrofit endpoints in the area's files (apk.py). Agents write slices to "slices";
 validate, merge with refs.py, then copy them into the map's parts/.
 """
 import json
@@ -30,6 +32,8 @@ TOPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(TOPO, "pipeline"))
 import depthcheck  # noqa: E402
 import unity  # noqa: E402
+from init import vendored  # noqa: E402
+import apk  # noqa: E402
 STEPS = "intake, sources, context, dashboard, analysis, mapping, buildout, delivery, reuse"
 
 RULES = """## Rules
@@ -190,7 +194,7 @@ secrets) with path:line, all of them from your findings.md, saying which you ver
 ## Routes in your files ({len(mine)})
 """ + "\n".join(f"  {m} {p}   {loc}" for m, p, loc in mine) + "\n" + (
         f"\nAlso declared in your files, boxed by another area: reference these ids, don't box them again\n"
-        + "\n".join(f"  {m} {p}   (area {who})" for (m, p), who in sorted(elsewhere.items())) + "\n" if elsewhere else "") + unity_part(cfg, owned)
+        + "\n".join(f"  {m} {p}   (area {who})" for (m, p), who in sorted(elsewhere.items())) + "\n" if elsewhere else "") + unity_part(cfg, owned) + android_part(cfg, owned)
 
 
 def unity_part(cfg, owned):
@@ -198,6 +202,15 @@ def unity_part(cfg, owned):
     text = unity.markdown(cfg["checkout"], wanted=owned, heading="##")
     return ("\n" + text + "\nUse this list for which scripts each scene and prefab holds instead of searching those "
             "files; box the scenes as modules citing the .unity file.\n") if text else ""
+
+
+def android_part(cfg, owned):
+    """In a decompiled Android app: the manifest components and Retrofit endpoints in the area's files."""
+    text = apk.markdown(cfg["checkout"], wanted=set(owned), heading="##")
+    if not text:
+        return ""
+    return "\n" + text + ("\nBox each component as the entry point it is, citing its class; its manifest line goes "
+                          "in the detail.\n" if "Components (" in text else "")
 
 
 def engagement_brief(name, a, cfg):
@@ -298,6 +311,12 @@ def main():
         print(f"LARGE AREA {n}: {size:,} lines, {size / median(sizes.values()):.0f} times the median area. The map "
               f"finishes when its largest area does, so split it (its tests, examples or docs by folder).")
     unowned = [f for f in every if f not in seen]
+    # third-party code (vendor/, node_modules/, an app package's bundled libraries) isn't mapped: count it, don't list it
+    skip = depthcheck.map_vendored(cfg["map"])
+    third = {f for f in unowned if vendored(f.split("/")[:-1]) or any(f.startswith(x) for x in skip)}
+    unowned = [f for f in unowned if f not in third]
+    if third:
+        print(f"{len(third)} file(s) in vendored folders, left unowned: third-party code isn't mapped")
     if unowned:
         print(f"{len(unowned)} file(s) nobody owns (fine for trivia, not for code):")
         for f in unowned[:30]:

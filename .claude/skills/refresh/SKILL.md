@@ -17,6 +17,10 @@ private folder). If the user names no map, list the folders in `~/topo-maps/` an
 
 0. **Bring the clones up to date.** Clones that `init.py` made from a URL live in `<map>/clones/`:
    `git -C <clone> pull --ff-only`. Never pull, switch or change the user's own clones; ask them to.
+   A clone decompiled from an app package (it holds `TOPO_APK.json`) is brought up to date with the
+   newer package: `python3 -I <topo>/pipeline/apk.py <new.apk> --out <clone>` commits its decompiled
+   files over the old ones, and `python3 -I <topo>/pipeline/apk.py --describe <map>/checkout --out
+   <map>/android.md` rewrites the list after the new checkout (step 2).
 1. **Measure.** `python3 -I <topo>/pipeline/drift.py <map> --out <map>/drift.json`. Per repository:
    commits since the mapped one, boxes whose cited lines changed (re-read these), files changed
    elsewhere (usually fine), moved or deleted files, and new folders no box covers, grouped by area.

@@ -72,7 +72,8 @@ Then, in any project, start Claude Code and map the code you're in:
 ```
 
 or name a local path or a git URL: `/topo:map ~/code/your-app`. Several repositories that make up one
-system go on one map, side by side: `/topo:map ~/code/api ~/code/web ~/code/worker`. To update the
+system go on one map, side by side: `/topo:map ~/code/api ~/code/web ~/code/worker`. An Android app
+package maps too: `/topo:map ~/Downloads/app.apk` (see [Android app packages](#android-app-packages)). To update the
 plugin later, `git -C topo pull`, then `claude plugin marketplace update topo` and
 `claude plugin update topo@topo`.
 
@@ -275,6 +276,27 @@ To keep a map current, `drift.py` lists the boxes whose cited lines changed sinc
 grouped by area, so only those agents run again. `contracts.py` checks every route a caller uses
 against the routes its target serves.
 
+### Android app packages
+
+Give `init.py` (or `/topo:map`) an `.apk` or `.aab` and `pipeline/apk.py` decompiles it with
+[jadx](https://github.com/skylot/jadx), which you install once (on a Mac, `brew install jadx`; it needs
+Java). The decompiled files become a git repository of one commit in the map's `clones/` folder, laid
+out as `sources/` (the app's own classes), `vendor/` (the libraries it bundles, such as androidx and
+OkHttp, which aren't mapped as the app's code) and `resources/` (the manifest, `res/` and `assets/`,
+text files only). `init.py` also writes `android.md`: the manifest's activities, services, receivers
+and providers (which Android starts by name, so the map draws them as calls from the system), which are
+exported, deep links, permissions and risky flags, the HTTP endpoints its Retrofit interfaces call, the
+hosts its code names, and its libraries and native code. Each mapping agent's brief carries the part for
+its own files. To refresh the map for a newer version, run
+`python3 -I pipeline/apk.py new.apk --out <map>/clones/<name>`: it commits the new version over the
+old one, so `drift.py` shows what changed between them.
+
+A map of decompiled code is less precise than a map of source. Names an obfuscated build shortened
+(`a.b.c`) stay short, some methods don't decompile, Kotlin comes out as Java, every cited line is in
+jadx's output, and there are no links to the code. `android.md` says when a build looks obfuscated.
+Topo doesn't check that you may decompile a package: that's your responsibility, as
+[`TERMS.md`](TERMS.md) says.
+
 **Maps of code you can't publish.** A map of a client's systems keeps its named sources in a private
 folder outside this repository, set per machine with `$TOPO_PRIVATE` or `~/.config/topo/config.json`
 (`~/.topo/private` by default; `python3 -I pipeline/settings.py` prints it). `anonymize.py` applies a private file of name rules and fails on any
@@ -301,10 +323,11 @@ another install. Without it the smoke test is skipped.
 
 ```
 MAPPING_PLAYBOOK.md          how to map a set of codebases with parallel agents
+TERMS.md                     terms of use: what you map is yours to answer for
 viewer/topo.template.html    the viewer; map data is injected at build time
 viewer/shell.html            the shell every Topo page shares: theme, top bar and view switch
 pipeline/SCHEMA.md           the slice format mapping agents write
-pipeline/*.py                init, checkout, routes, brief, validate, build, refs, symcheck, depthcheck, finish,
+pipeline/*.py                init, apk (decompiles an Android app package and lists its components), checkout, routes, brief, validate, build, refs, symcheck, depthcheck, finish,
                              analyze, stack_report, drift, contracts, skim, anonymize, generalize, leakscan,
                              settings, depths (depths.json: overview, standard, deep), features (the
                              Features view), mcp_server (the map server for coding agents), unity
@@ -327,5 +350,6 @@ Report security problems privately, as [`SECURITY.md`](SECURITY.md) describes.
 
 ## License
 
-Apache License 2.0; see `LICENSE` and `NOTICE`. The example map describes Saleor's BSD-licensed repositories
+Apache License 2.0; see `LICENSE` and `NOTICE`. Using Topo means accepting [`TERMS.md`](TERMS.md): you're
+responsible for having the right to read, decompile and map what you give it. The example map describes Saleor's BSD-licensed repositories
 (saleor/saleor, saleor/saleor-dashboard and saleor/apps); Saleor is a trademark of its owners.
