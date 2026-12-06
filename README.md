@@ -38,7 +38,7 @@ open-source game, read from its C# and its scenes and prefabs) and Miniflux (a f
 mapped with Topo at standard depth, the first three with 36 to 61 million tokens each, Chop Chop's three
 mapping agents with 49 million and Miniflux's four with 88 million,
 with their sources in [`gallery/`](gallery/). `pipeline/tokens.py` sums a run's tokens from its Claude
-Code transcripts.
+Code transcripts, or its mapping agents' alone with `--scope agents`.
 
 ![The Saleor example map at its top level: three applications, the outside services they use, and the connections between them](docs/saleor-overview.jpg)
 

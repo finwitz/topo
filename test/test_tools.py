@@ -809,6 +809,10 @@ class Tokens(unittest.TestCase):
                 reply("m3", "2026-12-05T12:00:00Z", 0, 0, 9000, 90),        # after the window
                 "not json"]), encoding="utf-8")
             Path(agents, "agent-b.jsonl").write_text(reply("m9", "2026-12-05T10:10:00Z", 1, 1, 1, 1), encoding="utf-8")
+            # the session that led the run sits beside its agents' folder and mentions the map too
+            Path(t, "session.jsonl").write_text("\n".join([
+                json.dumps({"type": "user", "message": {"content": "map ~/topo-maps/game"}}),
+                reply("lead", "2026-12-05T10:05:00Z", 0, 0, 100000, 0)]), encoding="utf-8")
             sys.path.insert(0, PIPE)
             import tokens
             files = tokens.transcripts([os.path.join(t, "session")])
@@ -819,12 +823,18 @@ class Tokens(unittest.TestCase):
             # the command line writes the field into gallery.json, saying it covers only the agents
             gallery = Path(t, "gallery.json")
             gallery.write_text(json.dumps({"name": "Game"}), encoding="utf-8")
-            r = subprocess.run([sys.executable, "-I", os.path.join(PIPE, "tokens.py"), os.path.join(t, "session"),
-                                "--match", "topo-maps/game", "--scope", "agents", "--gallery", str(gallery)],
-                               capture_output=True, text=True, encoding="utf-8")
+            run = lambda *args: subprocess.run([sys.executable, "-I", os.path.join(PIPE, "tokens.py"), *args],
+                                               capture_output=True, text=True, encoding="utf-8")
+            # given the whole project folder, --scope agents leaves the lead session out
+            r = run(t, "--match", "topo-maps/game", "--scope", "agents", "--gallery", str(gallery))
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(gallery.read_text(encoding="utf-8"))["tokens"],
                              {"total": 12225, "cache_read": 12000, "output": 115, "scope": "agents"})
+            r = run(t, "--match", "topo-maps/game")
+            self.assertEqual(json.loads(r.stdout)["total"], 112225)
+            r = run(os.path.join(t, "session.jsonl"), "--scope", "agents")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("no agent transcripts", r.stderr)
             r = subprocess.run([sys.executable, "-I", os.path.join(PIPE, "tokens.py"), t, "--match", "nothing"],
                                capture_output=True, text=True, encoding="utf-8")
             self.assertNotEqual(r.returncode, 0)
@@ -957,6 +967,20 @@ class Abbrev(unittest.TestCase):
             r = tool("validate.py", self.m)
             self.assertNotEqual(r.returncode, 0, f"{file} {bad!r} passed")
             self.assertIn("abbrev must be 1 to 3 characters", r.stdout)
+
+    def test_an_endpoint_named_by_its_long_route_is_not_warned(self):
+        part = Path(self.m, "parts", sorted(os.listdir(os.path.join(self.m, "parts")))[0])
+        d = json.loads(part.read_text(encoding="utf-8"))
+        parent = d["nodes"][0]["id"]
+        route = "POST /category/{categoryID}/feed/{feedID}/mark-all-as-read"
+        d["nodes"] += [{"id": f"ep:svc {route}", "parent": parent, "kind": "endpoint", "name": route,
+                        "summary": "Marks a feed read."},
+                       {"id": "ep:svc GET /a", "parent": parent, "kind": "endpoint", "name": "A name that runs on for well over forty-eight characters",
+                        "summary": "Reads a."}]
+        part.write_text(json.dumps(d), encoding="utf-8")
+        r = tool("validate.py", self.m)
+        self.assertNotIn(f"{route}: name longer", r.stdout)
+        self.assertIn("ep:svc GET /a: name longer than 48 chars", r.stdout)
 
     def test_decisions(self):
         cfg = Path(self.m, "topo.config.json")

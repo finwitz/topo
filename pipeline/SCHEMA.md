@@ -63,7 +63,7 @@ name, and leave the list out of an example map unless it is clearly leak-safe.
 |---|---|---|
 | `id` | yes | unique; see **Ids** |
 | `parent` | yes | a node from the same slice or from `skeleton.json`; never another slice's node |
-| `name` | yes | at most 48 characters. A role name for modules ("Workflow engine", not "workflow.py"; the viewer shows the file name under it). Symbols: `Workflow.run()`. Endpoints: `POST /v1/items/{key}/publish`. |
+| `name` | yes | at most 48 characters. A role name for modules ("Workflow engine", not "workflow.py"; the viewer shows the file name under it). Symbols: `Workflow.run()`. Endpoints: `POST /v1/items/{key}/publish`, its method and path however long. |
 | `kind` | yes | `group` `service` `module` `component` `function` `class` `endpoint` `data` `config` `doc` `agent` `workflow` `job` `test` `external` (`app` is reserved for the skeleton) |
 | `summary` | yes | one plain sentence, at most 200 characters |
 | `detail` | groups, services, modules, key symbols | at most 1,200 characters on **how it works**. This is what a reader gets when they zoom in, so explain the mechanism rather than restating the name. |

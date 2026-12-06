@@ -11,8 +11,9 @@ its usage), as everything it read or wrote: input, cache writes, cache reads and
 --match keeps only the transcripts that mention TEXT, such as the map's folder: a session that also did
 other work is then left out, and its mapping agents are kept. --since and --until keep the replies in a
 time window (ISO 8601, as the transcripts write them, e.g. 2026-12-05T10:20). --scope says what the
-figure covers: "run" (the default) for the session and its agents, "agents" when the session that led
-the run isn't in it. It prints the result as JSON; --gallery writes it as the "tokens" field of a
+figure covers: "run" (the default) for the session and its agents, "agents" for its agents alone, which
+keeps only the transcripts in a subagents/ folder: the session that led the run mentions the map's folder
+too, and would otherwise be counted. It prints the result as JSON; --gallery writes it as the "tokens" field of a
 gallery map's gallery.json, which the gallery's card shows.
 """
 import argparse
@@ -79,7 +80,12 @@ def main():
     ap.add_argument("--scope", choices=("run", "agents"), default="run")
     ap.add_argument("--gallery")
     a = ap.parse_args()
-    c = count(transcripts(a.paths), a.match, a.since, a.until)
+    files = transcripts(a.paths)
+    if a.scope == "agents":
+        files = [f for f in files if "subagents" in os.path.normpath(f).split(os.sep)]
+        if not files:
+            sys.exit("tokens: --scope agents found no agent transcripts (in a subagents/ folder) under those paths")
+    c = count(files, a.match, a.since, a.until)
     if not c["replies"]:
         sys.exit("tokens: no model replies in those transcripts" + (f" that mention {a.match!r}" if a.match else ""))
     tokens = {"total": c["total"], "cache_read": c["cache_read"], "output": c["output"]}
