@@ -9,8 +9,8 @@ id. It also makes the routes that callers use but no server declares stand out a
 Reads FastAPI (APIRouter prefixes and include_router prefixes), Flask (@app.route with methods),
 Express-style JavaScript or TypeScript (router.get('/path', ...)), Go (net/http Handle and
 HandleFunc with Go 1.22 "METHOD /path" patterns, gorilla/mux .Methods(...) on the same line, Gin/Echo
-groups, and chi Route blocks; a Handle with no method on a path ending in / mounts another handler
-and isn't a route, chi Mount is not yet read, Go Group variables are tracked per file by name, and
+groups, and chi Route blocks and Mount calls; a Handle with no method on a path ending in / mounts another handler
+and isn't a route, Go Group variables are tracked per file by name, and
 Go test-helper packages, folders ending in "test", are skipped) and Django (path(), re_path() and
 url() in urlpatterns, following include() prefixes from the URLconfs that no other one includes).
 Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
@@ -36,6 +36,8 @@ PY_INCLUDE = re.compile(r'include_router\(\s*([\w.]+)(?:\s*,[^)]*?prefix\s*=\s*[
 JS_ROUTE = re.compile(r'\b(?:router|app|server|api)\.(get|post|put|patch|delete)\(\s*[`"\']([^`"\']+)[`"\']')
 GO_GROUP = re.compile(r'\b(\w+)\s*:?=\s*(\w+)\.Group\(\s*["`]([^"`]*)["`]')
 GO_CHI_ROUTE = re.compile(r'\b(\w+)\.Route\(\s*["`]([^"`]*)["`]\s*,\s*func\(\s*(\w+)\b')
+GO_CHI_MOUNT = re.compile(r'\b(\w+)\.Mount\(\s*["`]([^"`]*)["`]\s*,\s*([A-Za-z_]\w*)(?:\(\))?')
+GO_FUNC = re.compile(r'^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(')
 GO_HANDLE = re.compile(r'\b\w+\.(HandleFunc|Handle)\(\s*["`]([^"`]+)["`]')
 GO_WILDCARD = re.compile(r'\{(\w+)\.\.\.\}')
 GO_MUX_METHODS = re.compile(r'\.Methods\(([^)]*)\)')
@@ -70,13 +72,20 @@ def _join_path(prefix, path):
     return joined if joined.startswith("/") else "/" + joined
 
 
-def _collect_go(text, rel):
-    rows = []
+def _collect_go_parts(text, rel):
+    func_rows = {}
+    mounts = []
     groups = {}
     route_stack = []  # [(brace_depth_after_open, inner_var, prefix)]
     depth = 0
+    current_func = ""
     for lineno, line in enumerate(text.splitlines(), 1):
         code = line.split("//", 1)[0]
+        if depth == 0:
+            fm = GO_FUNC.match(code)
+            if fm:
+                current_func = fm.group(1)
+        rows = func_rows.setdefault(current_func, [])
         gm = GO_GROUP.search(code)
         if gm:
             var, parent, prefix = gm.groups()
@@ -86,6 +95,11 @@ def _collect_go(text, rel):
             parent, prefix, inner_var = rm.groups()
             base_prefix = next((p for _, v, p in reversed(route_stack) if v == parent), groups.get(parent, ""))
             route_stack.append((depth + code.count("{") - code.count("}"), inner_var, _join_path(base_prefix, prefix)))
+        cm = GO_CHI_MOUNT.search(code)
+        if cm:
+            parent, prefix, target = cm.groups()
+            base_prefix = next((p for _, v, p in reversed(route_stack) if v == parent), groups.get(parent, ""))
+            mounts.append((target, _join_path(base_prefix, prefix)))
         handles = list(GO_HANDLE.finditer(code))
         for i, hm in enumerate(handles):
             raw = hm.group(2).strip()
@@ -115,7 +129,27 @@ def _collect_go(text, rel):
         depth += code.count("{") - code.count("}")
         while route_stack and depth < route_stack[-1][0]:
             route_stack.pop()
+    return func_rows, mounts
+
+
+def _resolve_go_mounts(func_rows, mounts):
+    mount_prefixes = {}
+    for target, prefix in mounts:
+        mount_prefixes.setdefault(target, []).append(prefix)
+    rows = []
+    for func_name, frows in func_rows.items():
+        prefixes = mount_prefixes.get(func_name)
+        if prefixes:
+            for prefix in prefixes:
+                rows.extend((m, _join_path(prefix, path), loc) for m, path, loc in frows)
+        else:
+            rows.extend(frows)
     return rows
+
+
+def _collect_go(text, rel):
+    func_rows, mounts = _collect_go_parts(text, rel)
+    return _resolve_go_mounts(func_rows, mounts)
 
 
 def _call_name(node):
@@ -431,9 +465,15 @@ def collect(checkout, folder="."):
         for m in JS_ROUTE.finditer(text):
             if m.group(2).startswith("/"):
                 rows.append((m.group(1).upper(), m.group(2), f"{rel}:{text.count(chr(10), 0, m.start()) + 1}"))
+    go_func_rows = {}
+    go_mounts = []
     for f in sorted(walk(base, (".go",))):
         text = open(f, encoding="utf-8", errors="replace").read()
-        rows.extend(_collect_go(text, os.path.relpath(f, checkout).replace(os.sep, "/")))
+        frows, mounts = _collect_go_parts(text, os.path.relpath(f, checkout).replace(os.sep, "/"))
+        for fname, rlist in frows.items():
+            go_func_rows.setdefault(fname, []).extend(rlist)
+        go_mounts.extend(mounts)
+    rows.extend(_resolve_go_mounts(go_func_rows, go_mounts))
     return sorted(set(rows), key=lambda r: (r[1], r[0]))
 
 

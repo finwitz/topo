@@ -197,6 +197,12 @@ class Tools(unittest.TestCase):
             '\t\tr.Get("/{id}", getItem)\n'
             '\t\tr.Delete("/{id}", deleteItem)\n'
             '\t})\n'
+            '\tr.Mount("/admin", adminRouter())\n'
+            '}\n'
+            'func adminRouter() chi.Router {\n'
+            '\tr := chi.NewRouter()\n'
+            '\tr.Get("/users", listUsers)\n'
+            '\treturn r\n'
             '}\n',
         )
         self.repo.write(
@@ -247,6 +253,7 @@ class Tools(unittest.TestCase):
         self.assertIn(["POST", "/api/v1/orders", "srv/gin_echo.go:6"], rows)
         self.assertIn(["GET", "/items/{id}", "srv/chi.go:4"], rows)
         self.assertIn(["DELETE", "/items/{id}", "srv/chi.go:5"], rows)
+        self.assertIn(["GET", "/admin/users", "srv/chi.go:11"], rows)
         self.assertIn(["POST", "/orders", "srv/mux.go:3"], rows)
         self.assertNotIn(["GET", "/orders", "srv/mux.go:3"], rows)
         self.assertIn(["PUT", "/orders/{id}", "srv/mux.go:4"], rows)
