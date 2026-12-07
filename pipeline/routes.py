@@ -7,15 +7,23 @@ every other area, or another application, that calls it uses the same `ep:<servi
 id. It also makes the routes that callers use but no server declares stand out at merge.
 
 Reads FastAPI (APIRouter prefixes and include_router prefixes), Flask (@app.route with methods),
-Express-style JavaScript or TypeScript (router.get('/path', ...)) and Go (net/http Handle and
+Express-style JavaScript or TypeScript (router.get('/path', ...)), Go (net/http Handle and
 HandleFunc with Go 1.22 "METHOD /path" patterns, gorilla/mux .Methods(...) on the same line, Gin/Echo
 groups, and chi Route blocks; a Handle with no method on a path ending in / mounts another handler
 and isn't a route, chi Mount is not yet read, Go Group variables are tracked per file by name, and
-Go test-helper packages, folders ending in "test", are skipped). Paths come out as
-declared, with the router prefix; tests and vendor/ folders are skipped. Read the result: a route
-registered dynamically will not appear.
+Go test-helper packages, folders ending in "test", are skipped) and Django (path(), re_path() and
+url() in urlpatterns, following include() prefixes from the URLconfs that no other one includes).
+Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
+result: a route registered dynamically will not appear.
+
+A Django route points at the def or class of its view, else at its path() line. Its parameters come
+out as {name} ({name:path} for a path converter), and as {} for a regex group without a name or a
+segment that is still a pattern. Its method comes from the class's get(), post() and other handlers
+or from require_GET, require_POST, require_http_methods([...]) or api_view([...]); a view that names
+none is served for ANY method.
 """
 import argparse
+import ast
 import json
 import os
 import re
@@ -34,6 +42,13 @@ GO_MUX_METHODS = re.compile(r'\.Methods\(([^)]*)\)')
 GO_MUX_METHOD = re.compile(r'"(\w+)"|\bhttp\.Method(\w+)')
 GO_METHOD = re.compile(r'\b(\w+)\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete)\(\s*["`]([^"`]*)["`]')
 SKIP_DIRS = {"node_modules", ".git", "__pycache__", "dist", "build", ".venv", "venv", "vendor"}
+DJ_ROUTE_CALLS = {"path": False, "re_path": True, "url": True}  # the call's name -> its route is a regular expression
+DJ_METHODS = ("get", "post", "put", "patch", "delete")
+DJ_DECORATORS = {"require_GET": ["GET"], "require_safe": ["GET"], "require_POST": ["POST"]}
+DJ_CONVERTER = re.compile(r"<(?:(\w+):)?(\w+)>")
+DJ_GROUP = re.compile(r"\(\?P<(\w+)>(?:[^()]|\([^()]*\))*\)")
+DJ_PLACEHOLDER = re.compile(r"\{\w*\}")
+DJ_REGEX_SYNTAX = re.compile(r"[][*+?|(){}]|\\[^./-]")   # left once groups are placeholders: still a pattern
 
 
 def is_test(path):
@@ -103,6 +118,274 @@ def _collect_go(text, rel):
     return rows
 
 
+def _call_name(node):
+    fn = node.func if isinstance(node, ast.Call) else None
+    return fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
+
+
+def _django_route(route, regex):
+    """'<int:pk>/' -> '{pk}/', '<path:rest>' -> '{rest:path}', '^(?P<slug>[-\\w]+)/$' -> '{slug}/', '^(\\d+)/$' -> '{}/',
+    '^[a-z-]+/team/$' -> '{}/team/'."""
+    if not regex:
+        return DJ_CONVERTER.sub(lambda m: "{%s%s}" % (m.group(2), ":path" if m.group(1) == "path" else ""), route)
+    route = re.sub(r"^\^|(?:\$|\\Z)$", "", route)
+    route = DJ_GROUP.sub(lambda m: "{%s}" % m.group(1), route)
+    return re.sub(r"\\([./-])", r"\1", _regex_segments(_unnamed_groups(route)))
+
+
+def _regex_segments(route):
+    """'[a-z-]+/[\\w.-]+/team/' -> '{}/{}/team/': a segment that is still a pattern once its groups are
+    placeholders matches any one segment, so it becomes one. A / inside [...] doesn't end a segment."""
+    segments, cur, i = [], [], 0
+    while i < len(route):
+        c = route[i]
+        if c == "\\":
+            cur.append(route[i:i + 2])
+            i += 2
+        elif c == "[":
+            j = i + 2 if route.startswith("[^", i) else i + 1
+            if route[j:j + 1] == "]":   # a ] first in a class is literal
+                j += 1
+            while j < len(route) and route[j] != "]":
+                j += 2 if route[j] == "\\" else 1
+            cur.append(route[i:j + 1])
+            i = j + 1
+        elif c == "/":
+            segments.append("".join(cur))
+            cur, i = [], i + 1
+        else:
+            cur.append(c)
+            i += 1
+    segments.append("".join(cur))
+    return "/".join("{}" if DJ_REGEX_SYNTAX.search(DJ_PLACEHOLDER.sub("", s)) else s for s in segments)
+
+
+def _unnamed_groups(route):
+    """'legacy/(\\d+)/' -> 'legacy/{}/': each capturing group without a name, nested ones included, is one placeholder."""
+    out, i = [], 0
+    while i < len(route):
+        c = route[i]
+        if c == "\\":
+            out.append(route[i:i + 2])
+            i += 2
+        elif c == "(" and not route.startswith("(?", i):
+            depth, j = 0, i
+            while j < len(route):
+                if route[j] == "\\":
+                    j += 1
+                elif route[j] == "(":
+                    depth += 1
+                elif route[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            out.append("{}")
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+class _Django:
+    """The Django URLconfs among a folder's Python files, read with ast: what each module binds at
+    module level, the routes in its urlpatterns, and the def or class each view name leads to."""
+
+    def __init__(self, checkout, files):
+        self.checkout = checkout
+        self.files = set(files)
+        self.trees, self.scopes, self.index = {}, {}, {}
+        for f in sorted(files):  # every dotted name a file can be imported by: polls.urls, mysite.polls.urls, ...
+            parts = re.split(r"[\\/]", os.path.splitext(os.path.relpath(f, checkout))[0])
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            for i in range(len(parts)):
+                self.index.setdefault(".".join(parts[i:]), []).append(f)
+
+    def rel(self, f):
+        return os.path.relpath(f, self.checkout).replace(os.sep, "/")
+
+    def tree(self, f):
+        if f not in self.trees:
+            try:
+                self.trees[f] = ast.parse(open(f, encoding="utf-8", errors="replace").read())
+            except (SyntaxError, ValueError):
+                self.trees[f] = ast.Module(body=[], type_ignores=[])
+        return self.trees[f]
+
+    def module(self, dotted, near, level=0):
+        """The file of module `dotted` imported from file `near` (level > 0: a relative import), or None.
+        Of several files with that name, the one nearest `near` wins."""
+        if level:
+            d = os.path.dirname(near)
+            for _ in range(level - 1):
+                d = os.path.dirname(d)
+            p = os.path.join(d, *dotted.split(".")) if dotted else d
+            return next((c for c in (p + ".py", os.path.join(p, "__init__.py")) if c in self.files), None)
+        cands = self.index.get(dotted)
+        return min(cands, key=lambda c: (-len(os.path.commonpath([c, near])), c)) if cands else None
+
+    def statements(self, body):
+        for s in body:
+            yield s
+            if isinstance(s, (ast.If, ast.Try, ast.With)):  # if settings.DEBUG: urlpatterns += [...]
+                for part in (s.body, getattr(s, "orelse", []), getattr(s, "finalbody", []),
+                             *(h.body for h in getattr(s, "handlers", []))):
+                    yield from self.statements(part)
+
+    def scope(self, f):
+        """({name: binding}, {name: [list expressions]}) for what file f binds at module level."""
+        if f in self.scopes:
+            return self.scopes[f]
+        names, lists = {}, {}
+        for s in self.statements(self.tree(f).body):
+            if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names[s.name] = ("def", s)
+            elif isinstance(s, ast.Import):
+                for a in s.names:
+                    names[a.asname or a.name.split(".")[0]] = ("import", a.name if a.asname else a.name.split(".")[0])
+            elif isinstance(s, ast.ImportFrom):
+                for a in s.names:
+                    names[a.asname or a.name] = ("from", s.level, s.module or "", a.name)
+            elif isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value is not None:
+                for t in (s.targets if isinstance(s, ast.Assign) else [s.target]):
+                    if isinstance(t, ast.Name):
+                        names[t.id] = ("def", s)
+                        grows = any(isinstance(n, ast.Name) and n.id == t.id for n in ast.walk(s.value))
+                        lists[t.id] = (lists.get(t.id, []) if grows else []) + [s.value]
+            elif isinstance(s, ast.AugAssign) and isinstance(s.target, ast.Name):
+                lists.setdefault(s.target.id, []).append(s.value)
+            elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call):
+                fn = s.value.func  # urlpatterns.append(path(...)) and urlpatterns.extend([...])
+                if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.attr in ("append", "extend"):
+                    lists.setdefault(fn.value.id, []).extend(
+                        [ast.List(elts=s.value.args)] if fn.attr == "append" else s.value.args)
+        self.scopes[f] = (names, lists)
+        return self.scopes[f]
+
+    def resolve(self, f, expr, depth=0):
+        """('module', file) or ('def', file, node) for an expression in file f, or None."""
+        if depth > 8 or f is None:
+            return None
+        if isinstance(expr, ast.Call):
+            fn = expr.func
+            if isinstance(fn, ast.Attribute) and fn.attr == "as_view":  # OrderView.as_view()
+                return self.resolve(f, fn.value, depth + 1)
+            return self.resolve(f, expr.args[0], depth + 1) if expr.args else None  # csrf_exempt(view)
+        if isinstance(expr, ast.Name):
+            return self.lookup(f, expr.id, depth + 1)
+        if isinstance(expr, ast.Attribute):
+            base = self.resolve(f, expr.value, depth + 1)
+            if base and base[0] == "module":
+                return self.member(base[1], expr.attr, depth + 1)
+        return None
+
+    def member(self, f, name, depth):
+        """`name` in module file f: what f binds by that name, else a submodule of its package."""
+        found = self.lookup(f, name, depth)
+        if found is None and os.path.basename(f) == "__init__.py":
+            sub = self.module(name, f, 1)
+            return ("module", sub) if sub else None
+        return found
+
+    def lookup(self, f, name, depth):
+        b = self.scope(f)[0].get(name) if depth <= 8 else None
+        if b is None:
+            return None
+        if b[0] == "def":
+            return ("def", f, b[1])
+        if b[0] == "import":
+            m = self.module(b[1], f)
+            return ("module", m) if m else None
+        _, level, mod, attr = b
+        sub = self.module(".".join(x for x in (mod, attr) if x), f, level)  # from . import views
+        if sub:
+            return ("module", sub)
+        m = self.module(mod, f, level)
+        return self.member(m, attr, depth + 1) if m else None
+
+    def methods(self, target):
+        if not target or target[0] != "def":
+            return ["ANY"]
+        node = target[2]
+        if isinstance(node, ast.ClassDef):
+            found = [n.name.upper() for n in node.body
+                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in DJ_METHODS]
+            return found or ["ANY"]
+        for d in getattr(node, "decorator_list", []):
+            name = d.id if isinstance(d, ast.Name) else d.attr if isinstance(d, ast.Attribute) else _call_name(d)
+            if name in DJ_DECORATORS:
+                return DJ_DECORATORS[name]
+            if isinstance(d, ast.Call) and name in ("require_http_methods", "api_view"):
+                if not d.args:
+                    return ["GET"] if name == "api_view" else ["ANY"]  # Django REST framework's default
+                if isinstance(d.args[0], (ast.List, ast.Tuple)):
+                    named = [e.value.upper() for e in d.args[0].elts
+                             if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                    return named or ["ANY"]
+        return ["ANY"]
+
+    def entries(self, f, expr, seen=()):
+        """The route calls in a urlpatterns expression of file f."""
+        if isinstance(expr, (ast.List, ast.Tuple)):
+            for e in expr.elts:
+                yield from self.entries(f, e, seen)
+        elif isinstance(expr, ast.Starred):
+            yield from self.entries(f, expr.value, seen)
+        elif isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+            yield from self.entries(f, expr.left, seen)
+            yield from self.entries(f, expr.right, seen)
+        elif isinstance(expr, ast.Name) and expr.id not in seen:
+            for e in self.scope(f)[1].get(expr.id, []):
+                yield from self.entries(f, e, seen + (expr.id,))
+        elif isinstance(expr, ast.Call) and _call_name(expr) in DJ_ROUTE_CALLS:
+            yield expr
+
+    def routes(self, f, exprs, prefix, stack, rows, included):
+        """Add the routes of urlpatterns expressions in file f, under `prefix`, to rows."""
+        for call in (c for e in exprs for c in self.entries(f, e)):
+            kw = {k.arg: k.value for k in call.keywords}
+            route = call.args[0] if call.args else kw.get("route", kw.get("regex"))
+            if not (isinstance(route, ast.Constant) and isinstance(route.value, str)):
+                continue
+            full = prefix + _django_route(route.value, DJ_ROUTE_CALLS[_call_name(call)])
+            view = call.args[1] if len(call.args) > 1 else kw.get("view")
+            if isinstance(view, ast.Call) and _call_name(view) == "include":
+                self.include(f, view, full, stack, rows, included)
+            elif view is not None:
+                target = self.resolve(f, view)
+                vf, line = (target[1], target[2].lineno) if target and target[0] == "def" else (f, call.lineno)
+                rows.extend((m, "/" + full.lstrip("/"), f"{self.rel(vf)}:{line}") for m in self.methods(target))
+
+    def include(self, f, call, prefix, stack, rows, included):
+        arg = call.args[0] if call.args else None
+        if isinstance(arg, ast.Tuple) and arg.elts:  # include(('polls.urls', 'polls'), namespace='polls')
+            arg = arg.elts[0]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            target = self.module(arg.value, f)
+        elif isinstance(arg, (ast.List, ast.BinOp)) or (isinstance(arg, ast.Name) and arg.id in self.scope(f)[1]):
+            return self.routes(f, [arg], prefix, stack, rows, included)  # include([path(...), ...])
+        else:
+            found = self.resolve(f, arg) if arg is not None else None
+            target = found[1] if found and found[0] == "module" else None
+        if target and target not in stack:
+            included.add(target)
+            self.routes(target, self.scope(target)[1].get("urlpatterns", []), prefix, stack + (target,), rows, included)
+
+
+def _collect_django(checkout, files):
+    """Routes of the Django URLconfs that no other URLconf includes, with their includes' prefixes."""
+    dj = _Django(checkout, files)
+    confs = [f for f in sorted(files)
+             if "urlpatterns" in open(f, encoding="utf-8", errors="replace").read() and dj.scope(f)[1].get("urlpatterns")]
+    included, found = set(), {}
+    for f in confs:
+        found[f] = []
+        dj.routes(f, dj.scope(f)[1]["urlpatterns"], "", (f,), found[f], included)
+    return [r for f in confs if f not in included for r in found[f]]
+
+
 def walk(root, exts):
     for d, dirs, files in os.walk(root):
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
@@ -141,6 +424,7 @@ def collect(checkout, folder="."):
             line = text.count("\n", 0, m.start()) + 1
             for method in re.findall(r'["\'](\w+)["\']', methods or "'GET'"):
                 rows.append((method.upper(), (prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
+    rows.extend(_collect_django(checkout, py))
     for f in sorted(walk(base, (".js", ".mjs", ".ts"))):
         text = open(f, encoding="utf-8", errors="replace").read()
         rel = os.path.relpath(f, checkout).replace(os.sep, "/")
