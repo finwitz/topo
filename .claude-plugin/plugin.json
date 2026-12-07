@@ -1,7 +1,7 @@
 {
   "name": "topo",
   "displayName": "Topo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zoomable maps of software systems, read from their code: point it at one or more repositories and get one HTML page that zooms from the whole system to single functions, with every connection and every claim checked against the code it cites.",
   "author": {
     "name": "Topo"
