@@ -93,13 +93,16 @@ class Tools(unittest.TestCase):
         self.repo.write("api/main.py", "from fastapi import FastAPI\napp = FastAPI()\n"
                         "app.include_router(items.router, prefix='/v1')\n@app.get('/health')\ndef h(): ...\n")
         self.repo.write("api/items.py", "from fastapi import APIRouter\nrouter = APIRouter(prefix='/items')\n"
-                        "@router.post('/{key}')\ndef put(key): ...\n")
+                        "@router.post('/{key}')\ndef put(key): ...\n"
+                        "@router.api_route('/{key}/meta', methods=['GET', 'POST'])\ndef meta(key): ...\n")
         out = os.path.join(self.t, "routes.json")
         r = tool("routes.py", self.repo.root, "api", "--prefix", "app/", "--out", out)
         self.assertEqual(r.returncode, 0, r.stderr)
         rows = json.loads(Path(out).read_text(encoding="utf-8"))
         self.assertIn(["GET", "/health", "app/api/main.py:4"], rows)
         self.assertIn(["POST", "/v1/items/{key}", "app/api/items.py:3"], rows)
+        self.assertIn(["GET", "/v1/items/{key}/meta", "app/api/items.py:5"], rows)
+        self.assertIn(["POST", "/v1/items/{key}/meta", "app/api/items.py:5"], rows)
 
     def test_routes_django_urlconfs(self):
         self.repo.write("web/mysite/urls.py",

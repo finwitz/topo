@@ -29,7 +29,7 @@ import os
 import re
 
 PY_DECO = re.compile(r'@(\w+)\.(get|post|put|patch|delete)\(\s*[rf]?["\']([^"\']*)["\']')
-PY_ROUTE = re.compile(r'@(\w+)\.route\(\s*[rf]?["\']([^"\']*)["\'](?:[^)]*methods\s*=\s*\[([^\]]*)\])?', re.S)
+PY_ROUTE = re.compile(r'@(\w+)\.(?:route|api_route)\(\s*[rf]?["\']([^"\']*)["\'](?:[^)]*methods\s*=\s*\[([^\]]*)\])?', re.S)
 PY_ROUTER = re.compile(r'(\w+)\s*=\s*(?:APIRouter|Blueprint)\(([^)]*)\)', re.S)
 PY_PREFIX = re.compile(r'(?:prefix|url_prefix)\s*=\s*["\']([^"\']*)["\']')
 PY_INCLUDE = re.compile(r'include_router\(\s*([\w.]+)(?:\s*,[^)]*?prefix\s*=\s*["\']([^"\']*)["\'])?')
@@ -423,7 +423,7 @@ def collect(checkout, folder="."):
             var, path, methods = m.groups()
             line = text.count("\n", 0, m.start()) + 1
             for method in re.findall(r'["\'](\w+)["\']', methods or "'GET'"):
-                rows.append((method.upper(), (prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
+                rows.append((method.upper(), (included.get(module, "") + prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
     rows.extend(_collect_django(checkout, py))
     for f in sorted(walk(base, (".js", ".mjs", ".ts"))):
         text = open(f, encoding="utf-8", errors="replace").read()
