@@ -9,7 +9,9 @@ id. It also makes the routes that callers use but no server declares stand out a
 Reads FastAPI (APIRouter prefixes and include_router prefixes), Flask (@app.route with methods),
 Express-style JavaScript or TypeScript (router.get('/path', ...)), Go (net/http Handle and
 HandleFunc with Go 1.22 "METHOD /path" patterns, gorilla/mux .Methods(...) on the same line, Gin/Echo
-groups, and chi Route blocks and Mount calls; a Handle with no method on a path ending in / mounts another handler
+groups, and chi Route blocks and same-package Mount function calls (`r.Mount("/api", apiRouter())`;
+qualified calls like `admin.NewRouter()`, method calls like `h.Routes()`, and router variables
+are not followed); a Handle with no method on a path ending in / mounts another handler
 and isn't a route, Go Group variables are tracked per file by name, and
 Go test-helper packages, folders ending in "test", are skipped) and Django (path(), re_path() and
 url() in urlpatterns, following include() prefixes from the URLconfs that no other one includes).
@@ -36,7 +38,7 @@ PY_INCLUDE = re.compile(r'include_router\(\s*([\w.]+)(?:\s*,[^)]*?prefix\s*=\s*[
 JS_ROUTE = re.compile(r'\b(?:router|app|server|api)\.(get|post|put|patch|delete)\(\s*[`"\']([^`"\']+)[`"\']')
 GO_GROUP = re.compile(r'\b(\w+)\s*:?=\s*(\w+)\.Group\(\s*["`]([^"`]*)["`]')
 GO_CHI_ROUTE = re.compile(r'\b(\w+)\.Route\(\s*["`]([^"`]*)["`]\s*,\s*func\(\s*(\w+)\b')
-GO_CHI_MOUNT = re.compile(r'\b(\w+)\.Mount\(\s*["`]([^"`]*)["`]\s*,\s*([A-Za-z_]\w*)(?:\(\))?')
+GO_CHI_MOUNT = re.compile(r'\b(\w+)\.Mount\(\s*["`]([^"`]*)["`]\s*,\s*([A-Za-z_]\w*)(?!\.)(?:\(\))?')
 GO_FUNC = re.compile(r'^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(')
 GO_HANDLE = re.compile(r'\b\w+\.(HandleFunc|Handle)\(\s*["`]([^"`]+)["`]')
 GO_WILDCARD = re.compile(r'\{(\w+)\.\.\.\}')
@@ -73,6 +75,7 @@ def _join_path(prefix, path):
 
 
 def _collect_go_parts(text, rel):
+    folder = rel.rpartition("/")[0]
     func_rows = {}
     mounts = []
     groups = {}
@@ -85,7 +88,7 @@ def _collect_go_parts(text, rel):
             fm = GO_FUNC.match(code)
             if fm:
                 current_func = fm.group(1)
-        rows = func_rows.setdefault(current_func, [])
+        rows = func_rows.setdefault((folder, current_func), [])
         gm = GO_GROUP.search(code)
         if gm:
             var, parent, prefix = gm.groups()
@@ -99,7 +102,7 @@ def _collect_go_parts(text, rel):
         if cm:
             parent, prefix, target = cm.groups()
             base_prefix = next((p for _, v, p in reversed(route_stack) if v == parent), groups.get(parent, ""))
-            mounts.append((target, _join_path(base_prefix, prefix)))
+            mounts.append(((folder, current_func), (folder, target), _join_path(base_prefix, prefix)))
         handles = list(GO_HANDLE.finditer(code))
         for i, hm in enumerate(handles):
             raw = hm.group(2).strip()
@@ -133,17 +136,36 @@ def _collect_go_parts(text, rel):
 
 
 def _resolve_go_mounts(func_rows, mounts):
-    mount_prefixes = {}
-    for target, prefix in mounts:
-        mount_prefixes.setdefault(target, []).append(prefix)
+    incoming = {}
+    for src, dst, prefix in mounts:
+        incoming.setdefault(dst, []).append((src, prefix))
+
+    memo = {}
+
+    def prefixes_for(key, visiting=frozenset()):
+        if key in memo:
+            return memo[key]
+        parents = incoming.get(key)
+        if not parents:
+            return [""]
+        res = []
+        for src, edge_prefix in parents:
+            if src in visiting:
+                continue
+            for p in prefixes_for(src, visiting | {key}):
+                joined = _join_path(p, edge_prefix)
+                if joined not in res:
+                    res.append(joined)
+        if not res:
+            res = [""]
+        if not visiting:
+            memo[key] = res
+        return res
+
     rows = []
-    for func_name, frows in func_rows.items():
-        prefixes = mount_prefixes.get(func_name)
-        if prefixes:
-            for prefix in prefixes:
-                rows.extend((m, _join_path(prefix, path), loc) for m, path, loc in frows)
-        else:
-            rows.extend(frows)
+    for func_key, frows in func_rows.items():
+        for prefix in prefixes_for(func_key):
+            rows.extend((m, _join_path(prefix, path), loc) for m, path, loc in frows)
     return rows
 
 
