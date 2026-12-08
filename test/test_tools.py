@@ -197,6 +197,12 @@ class Tools(unittest.TestCase):
             '\t\tr.Get("/{id}", getItem)\n'
             '\t\tr.Delete("/{id}", deleteItem)\n'
             '\t})\n'
+            '\tr.Mount("/admin", adminRouter())\n'
+            '}\n'
+            'func adminRouter() chi.Router {\n'
+            '\tr := chi.NewRouter()\n'
+            '\tr.Get("/users", listUsers)\n'
+            '\treturn r\n'
             '}\n',
         )
         self.repo.write(
@@ -247,6 +253,7 @@ class Tools(unittest.TestCase):
         self.assertIn(["POST", "/api/v1/orders", "srv/gin_echo.go:6"], rows)
         self.assertIn(["GET", "/items/{id}", "srv/chi.go:4"], rows)
         self.assertIn(["DELETE", "/items/{id}", "srv/chi.go:5"], rows)
+        self.assertIn(["GET", "/admin/users", "srv/chi.go:11"], rows)
         self.assertIn(["POST", "/orders", "srv/mux.go:3"], rows)
         self.assertNotIn(["GET", "/orders", "srv/mux.go:3"], rows)
         self.assertIn(["PUT", "/orders/{id}", "srv/mux.go:4"], rows)
@@ -260,6 +267,55 @@ class Tools(unittest.TestCase):
         self.assertIn(["GET", "/", "srv/servemux.go:5"], rows)
         self.assertIn(["GET", "/files/{path}", "srv/servemux.go:6"], rows)
         self.assertFalse(any(loc.startswith("srv/servertest/") for _, _, loc in rows))
+
+    def test_routes_chi_nested_and_cross_package_mounts(self):
+        self.repo.write(
+            "srv/cmd/server/main.go",
+            'package main\nfunc main() {\n'
+            '\tr := chi.NewRouter()\n'
+            '\tr.Mount("/api", apiRouter())\n'
+            '\tr.Mount("/admin", admin.NewRouter())\n'
+            '}\n'
+            'func apiRouter() chi.Router {\n'
+            '\tr := chi.NewRouter()\n'
+            '\tr.Get("/status", status)\n'
+            '\tr.Mount("/users", usersRouter())\n'
+            '\treturn r\n'
+            '}\n'
+            'func usersRouter() chi.Router {\n'
+            '\tr := chi.NewRouter()\n'
+            '\tr.Get("/{id}", getUser)\n'
+            '\treturn r\n'
+            '}\n',
+        )
+        self.repo.write(
+            "srv/billing/router.go",
+            'package billing\nfunc mount(r chi.Router) {\n'
+            '\tr.Mount("/billing", routes())\n'
+            '}\n'
+            'func routes() chi.Router {\n'
+            '\tr := chi.NewRouter()\n'
+            '\tr.Get("/invoices", listInvoices)\n'
+            '\treturn r\n'
+            '}\n',
+        )
+        self.repo.write(
+            "srv/accounts/router.go",
+            'package accounts\nfunc routes() chi.Router {\n'
+            '\tr := chi.NewRouter()\n'
+            '\tr.Get("/me", me)\n'
+            '\treturn r\n'
+            '}\n',
+        )
+        out = os.path.join(self.t, "go-chi-nested.json")
+        r = tool("routes.py", self.repo.root, "srv", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertIn(["GET", "/api/status", "srv/cmd/server/main.go:9"], rows)
+        self.assertIn(["GET", "/api/users/{id}", "srv/cmd/server/main.go:15"], rows)
+        self.assertIn(["GET", "/billing/invoices", "srv/billing/router.go:7"], rows)
+        self.assertIn(["GET", "/me", "srv/accounts/router.go:4"], rows)
+        self.assertNotIn(["GET", "/billing/me", "srv/accounts/router.go:4"], rows)
 
     def test_brief_catches_double_ownership(self):
         areas = {"map": self.map, "checkout": self.repo.root, "out": os.path.join(self.t, "briefs"),
