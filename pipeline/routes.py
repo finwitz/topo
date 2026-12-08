@@ -6,7 +6,7 @@ Hand the list to every mapping agent: the area that owns a route creates its end
 every other area, or another application, that calls it uses the same `ep:<service> <METHOD> <path>`
 id. It also makes the routes that callers use but no server declares stand out at merge.
 
-Reads FastAPI (APIRouter prefixes and include_router prefixes), Flask (@app.route with methods),
+Reads FastAPI (APIRouter prefixes, include_router prefixes, and @router.api_route), Flask (@app.route with methods),
 Express-style JavaScript or TypeScript (router.get('/path', ...)), Go (net/http Handle and
 HandleFunc with Go 1.22 "METHOD /path" patterns, gorilla/mux .Methods(...) on the same line, Gin/Echo
 groups, and chi Route blocks; a Handle with no method on a path ending in / mounts another handler
@@ -29,7 +29,7 @@ import os
 import re
 
 PY_DECO = re.compile(r'@(\w+)\.(get|post|put|patch|delete)\(\s*[rf]?["\']([^"\']*)["\']')
-PY_ROUTE = re.compile(r'@(\w+)\.route\(\s*[rf]?["\']([^"\']*)["\'](?:[^)]*methods\s*=\s*\[([^\]]*)\])?', re.S)
+PY_ROUTE = re.compile(r'@(\w+)\.(?:route|api_route)\(\s*[rf]?["\']([^"\']*)["\'](?:[^)]*methods\s*=\s*\[([^\]]*)\])?', re.S)
 PY_ROUTER = re.compile(r'(\w+)\s*=\s*(?:APIRouter|Blueprint)\(([^)]*)\)', re.S)
 PY_PREFIX = re.compile(r'(?:prefix|url_prefix)\s*=\s*["\']([^"\']*)["\']')
 PY_INCLUDE = re.compile(r'include_router\(\s*([\w.]+)(?:\s*,[^)]*?prefix\s*=\s*["\']([^"\']*)["\'])?')
@@ -423,7 +423,7 @@ def collect(checkout, folder="."):
             var, path, methods = m.groups()
             line = text.count("\n", 0, m.start()) + 1
             for method in re.findall(r'["\'](\w+)["\']', methods or "'GET'"):
-                rows.append((method.upper(), (prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
+                rows.append((method.upper(), (included.get(module, "") + prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
     rows.extend(_collect_django(checkout, py))
     for f in sorted(walk(base, (".js", ".mjs", ".ts"))):
         text = open(f, encoding="utf-8", errors="replace").read()
