@@ -6,7 +6,7 @@ Hand the list to every mapping agent: the area that owns a route creates its end
 every other area, or another application, that calls it uses the same `ep:<service> <METHOD> <path>`
 id. It also makes the routes that callers use but no server declares stand out at merge.
 
-Reads FastAPI (APIRouter prefixes and include_router prefixes), Flask (@app.route with methods),
+Reads FastAPI (APIRouter prefixes, include_router prefixes, and @router.api_route), Flask (@app.route with methods),
 Express-style JavaScript or TypeScript (router.get('/path', ...)), Go (net/http Handle and
 HandleFunc with Go 1.22 "METHOD /path" patterns, gorilla/mux .Methods(...) on the same line, Gin/Echo
 groups, and chi Route blocks; a Handle with no method on a path ending in / mounts another handler
