@@ -34,9 +34,10 @@ three applications, with every one of its 835 function-level boxes citing a line
 analysis is in [`maps/saleor/ANALYSIS.md`](maps/saleor/ANALYSIS.md).
 
 The same website link opens the **gallery**: FastAPI, the MCP Python SDK, Hono, Chop Chop (Unity's
-open-source game, read from its C# and its scenes and prefabs) and Miniflux (a feed reader in Go), each
-mapped with Topo at standard depth, the first three with 36 to 61 million tokens each, Chop Chop's three
-mapping agents with 49 million and Miniflux's four with 88 million,
+open-source game, read from its C# and its scenes and prefabs), Miniflux (a feed reader in Go) and
+PocketBase (a backend in one Go executable, with its JavaScript dashboard), each mapped with Topo at
+standard depth, the first three with 36 to 61 million tokens each, Chop Chop's three mapping agents with
+49 million, Miniflux's four with 88 million and PocketBase's seven with 115 million,
 with their sources in [`gallery/`](gallery/). `pipeline/tokens.py` sums a run's tokens from its Claude
 Code transcripts, or its mapping agents' alone with `--scope agents`.
 

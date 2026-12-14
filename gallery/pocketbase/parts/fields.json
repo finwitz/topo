@@ -1,0 +1,3429 @@
+{
+ "area": "fields",
+ "nodes": [
+  {
+   "id": "pb.data.fields.contract",
+   "parent": "pb.data",
+   "name": "Field contract and fields list",
+   "kind": "group",
+   "summary": "The Field interface every field type implements, the registry of types, the shared name rules, and the list type a collection uses to hold its fields.",
+   "detail": "field.go declares the Field interface, the optional interfaces a field may add (interceptor, driver value, getter and setter finders, multi-value, body size) and the Fields map from type name to factory. fields_list.go defines FieldsList, the slice a Collection keeps, with add, replace, remove and lookup by id or name, and its JavaScript Object Notation (JSON) and database conversion.",
+   "paths": [
+    "core/field.go",
+    "core/fields_list.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "pb.data.fields.text",
+   "parent": "pb.data",
+   "name": "Text-like fields",
+   "kind": "group",
+   "summary": "Field types that store a string: text, email, url, editor and password.",
+   "detail": "Each stores a TEXT column. They differ in how the value is checked: length and pattern for text, address format and domain lists for email and url, a byte size cap for the rich-text editor, and bcrypt hashing for password.",
+   "paths": [
+    "core/field_text.go",
+    "core/field_email.go",
+    "core/field_url.go",
+    "core/field_editor.go",
+    "core/field_password.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "pb.data.fields.values",
+   "parent": "pb.data",
+   "name": "Number, date, choice and structured fields",
+   "kind": "group",
+   "summary": "Field types for numbers, booleans, dates, auto-set timestamps, choices from a list, JavaScript Object Notation (JSON) and map coordinates.",
+   "detail": "These fields share one pattern: PrepareValue casts the raw input into a typed Go value, ValidateValue checks it against the field options, and ColumnType names the SQLite column. Select also supports several values; autodate changes its value when a record is saved.",
+   "paths": [
+    "core/field_number.go",
+    "core/field_bool.go",
+    "core/field_date.go",
+    "core/field_autodate.go",
+    "core/field_select.go",
+    "core/field_json.go",
+    "core/field_geo_point.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "pb.data.fields.file",
+   "parent": "pb.data",
+   "name": "File field",
+   "kind": "group",
+   "summary": "The field type that holds names of uploaded files and uploads, validates and deletes the files themselves through the filesystem.",
+   "detail": "Only file names live in the record column. The bytes go to the app filesystem (local disk or S3-compatible storage) under the record folder, during the create or update execute step, and are rolled back when the database write fails.",
+   "paths": [
+    "core/field_file.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "pb.data.fields.relation",
+   "parent": "pb.data",
+   "name": "Relation field",
+   "kind": "group",
+   "summary": "The field type that stores ids of records in another collection and checks that they exist.",
+   "detail": "The column holds one record id or a JavaScript Object Notation (JSON) array of ids. Settings validation pins the target collection and blocks changing it later; value validation counts the target rows in the database.",
+   "paths": [
+    "core/field_relation.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "pb.data.fields.validators",
+   "parent": "pb.data",
+   "name": "Validators package",
+   "kind": "group",
+   "summary": "Small reusable validation rules built on ozzo-validation: unique ids, equal values, upload size and type, regex and Internet Protocol (IP) checks, and error merging.",
+   "detail": "The package core/validators is used by the field types and by the collection, settings and record forms. Each rule is a validation.RuleFunc or a plain function returning a validation error with a stable code.",
+   "paths": [
+    "core/validators"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "pb.data.fields.tests",
+   "parent": "pb.data",
+   "name": "Field tests",
+   "kind": "group",
+   "summary": "Unit tests for every field type, the fields list and the validators package.",
+   "detail": "Tests are in the core_test and validators_test packages. Each field type has tests for its base methods, column type, value preparation, value validation and settings validation; shared helpers in field_test.go check the default id, name and help rules.",
+   "paths": [
+    "core/field_test.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "f:core/field.go",
+   "parent": "pb.data.fields.contract",
+   "name": "Field interface and shared rules",
+   "kind": "module",
+   "summary": "Declares the Field interface, optional field interfaces, the type registry and the default id, name and help validation rules.",
+   "detail": "Every field type implements Field (id, name, system and hidden flags, Type, ColumnType, PrepareValue, ValidateValue, ValidateSettings). Optional interfaces are discovered by type assertion: RecordInterceptor, DriverValuer, MultiValuer, MaxBodySizeCalculator, SetterFinder and GetterFinder. The Fields map is filled by each field file in init. Shared rules limit names to word characters, reject reserved names and anything containing _via_.",
+   "paths": [
+    "core/field.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Field names must match ^\\w+$ and be 1 to 100 characters",
+    "Names null, true, false, _rowid_, collectionId, collectionName and expand are reserved",
+    "Help text is limited to 1 to 300 characters"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go",
+   "parent": "pb.data.fields.contract",
+   "name": "Fields list",
+   "kind": "module",
+   "summary": "Holds a collection fields in order, with add or replace, lookup, removal, cloning and JavaScript Object Notation (JSON) and database conversion.",
+   "detail": "FieldsList is a slice of Field. add generates a stable id from the type and a cyclic redundancy check (CRC32) of the name when none is set, replaces an existing field with the same id (or name when the id was empty) and otherwise inserts at the position. Marshalling writes each field as an object with its type added; unmarshalling reads the type, builds the field from the Fields registry and fills it. Value and Scan let the list be stored in a database column as JavaScript Object Notation (JSON).",
+   "paths": [
+    "core/fields_list.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Default ids are the field type plus a cyclic redundancy check (CRC32) checksum of the name, with a numeric suffix if taken",
+    "Scan treats an empty or null column as an empty list"
+   ]
+  },
+  {
+   "id": "f:core/field_text.go",
+   "parent": "pb.data.fields.text",
+   "name": "Text field",
+   "kind": "module",
+   "summary": "Stores a string with optional length, pattern and autogenerate rules; it also serves as the record primary key field.",
+   "detail": "ValidateValue checks the primary key rules (no change after creation, case-insensitive uniqueness unless the default lowercase pattern is used) and then ValidatePlainValue for required, length (counted in characters, default maximum 5000), pattern and primary-key character checks. Intercept fills an autogenerated value on validate or create for new records.",
+   "paths": [
+    "core/field_text.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Column: TEXT DEFAULT empty string NOT NULL; the primary key column default is the letter r plus 7 random bytes in hex",
+    "Maximum length defaults to 5000 characters when Max is zero",
+    "Setter key name:autogenerate appends a random string built from AutogeneratePattern"
+   ]
+  },
+  {
+   "id": "f:core/field_number.go",
+   "parent": "pb.data.fields.values",
+   "name": "Number field",
+   "kind": "module",
+   "summary": "Stores a 64-bit float with optional minimum, maximum and whole-number-only checks.",
+   "detail": "PrepareValue casts any input to float64. ValidateValue rejects infinities and NaN, treats zero as empty for the required check, then applies only-integer, minimum and maximum rules. The setters name+ and name- add or subtract from the current value.",
+   "paths": [
+    "core/field_number.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Column: NUMERIC DEFAULT 0 NOT NULL"
+   ]
+  },
+  {
+   "id": "f:core/field_bool.go",
+   "parent": "pb.data.fields.values",
+   "name": "Bool field",
+   "kind": "module",
+   "summary": "Stores a boolean; when required, the value must be true.",
+   "detail": "PrepareValue casts the input with cast.ToBool. ValidateValue requires a bool and, if Required is set, rejects false.",
+   "paths": [
+    "core/field_bool.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Column: BOOLEAN DEFAULT FALSE NOT NULL"
+   ]
+  },
+  {
+   "id": "f:core/field_email.go",
+   "parent": "pb.data.fields.text",
+   "name": "Email field",
+   "kind": "module",
+   "summary": "Stores an email address and checks its format and optional allowed or blocked domains.",
+   "detail": "ValidateValue runs the ozzo email format check and then compares the part after the last @ against OnlyDomains or ExceptDomains. Settings allow only one of the two lists and every entry must be a domain.",
+   "paths": [
+    "core/field_email.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Domain comparison is an exact, case-sensitive match"
+   ]
+  },
+  {
+   "id": "f:core/field_url.go",
+   "parent": "pb.data.fields.text",
+   "name": "URL field",
+   "kind": "module",
+   "summary": "Stores a web address and checks its format and optional allowed or blocked hosts.",
+   "detail": "ValidateValue runs the ozzo web address (URL) check, parses the address and compares its host with OnlyDomains or ExceptDomains. Settings allow only one of the two lists.",
+   "paths": [
+    "core/field_url.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "The comparison uses url.Host, so a port is part of the compared value"
+   ]
+  },
+  {
+   "id": "f:core/field_editor.go",
+   "parent": "pb.data.fields.text",
+   "name": "Editor field",
+   "kind": "module",
+   "summary": "Stores rich-text HyperText Markup Language (HTML) as a string with a maximum size in bytes.",
+   "detail": "ValidateValue requires a string, checks Required and compares its byte length with CalculateMaxBodySize. ConvertURLs only hints the dashboard editor.",
+   "paths": [
+    "core/field_editor.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Default size limit is 5 MiB (5 << 20 bytes)"
+   ]
+  },
+  {
+   "id": "f:core/field_password.go",
+   "parent": "pb.data.fields.text",
+   "name": "Password field",
+   "kind": "module",
+   "summary": "Stores a bcrypt hash; the plain password is kept only in memory until the record is saved.",
+   "detail": "The record value is a PasswordFieldValue (hash, plain text, last error). Setting a plain string hashes it at once with the configured cost. Validation checks length and pattern on the plain text; Intercept clears the plain text after create or update. A string starting with $2 set through SetRaw is taken as a ready hash.",
+   "paths": [
+    "core/field_password.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Default maximum plain length is 71 characters, close to the bcrypt input limit of 72 bytes",
+    "Cost defaults to bcrypt.DefaultCost"
+   ]
+  },
+  {
+   "id": "f:core/field_date.go",
+   "parent": "pb.data.fields.values",
+   "name": "Date field",
+   "kind": "module",
+   "summary": "Stores a date and time as text with optional minimum and maximum.",
+   "detail": "PrepareValue parses any input into types.DateTime, giving the zero value when parsing fails. ValidateValue skips zero values (or fails if required) and compares with Min and Max.",
+   "paths": [
+    "core/field_date.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Column: TEXT DEFAULT empty string NOT NULL"
+   ]
+  },
+  {
+   "id": "f:core/field_autodate.go",
+   "parent": "pb.data.fields.values",
+   "name": "Autodate field",
+   "kind": "module",
+   "summary": "A date field the app sets itself to the current time on create, on update, or both.",
+   "detail": "Intercept runs around the create and update execute steps. It sets the field to now when the value is unchanged since it was last known, so a value set by the caller is kept. Setters are ignored. System autodate fields cannot change their OnCreate and OnUpdate flags.",
+   "paths": [
+    "core/field_autodate.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "At least one of onCreate and onUpdate must be on",
+    "Setting the field value by code is a no-op (noopSetter)"
+   ]
+  },
+  {
+   "id": "f:core/field_select.go",
+   "parent": "pb.data.fields.values",
+   "name": "Select field",
+   "kind": "module",
+   "summary": "Stores one or several strings that must be from a fixed list of allowed values.",
+   "detail": "Single mode stores a TEXT column, multiple mode (MaxSelect above 1) a JavaScript Object Notation (JSON) array. normalizeValue keeps unique values and, in single mode, the last one. ValidateValue checks the count and that each value is in Values. Setter keys name+, +name and name- add, prepend and remove values.",
+   "paths": [
+    "core/field_select.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "MaxSelect cannot exceed the number of allowed values"
+   ]
+  },
+  {
+   "id": "f:core/field_json.go",
+   "parent": "pb.data.fields.values",
+   "name": "JSON field",
+   "kind": "module",
+   "summary": "Stores any valid JavaScript Object Notation (JSON) value with a size limit.",
+   "detail": "PrepareValue turns plain strings into JavaScript Object Notation (JSON): true, false, null, numbers, arrays and objects stay as they are, other strings are quoted. ValidateValue checks the size, validates the JSON and, if required, rejects empty values such as null, empty string, [] and {}.",
+   "paths": [
+    "core/field_json.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Default size limit is 1 MiB (1 << 20 bytes)",
+    "Column: JavaScript Object Notation (JSON) DEFAULT NULL"
+   ]
+  },
+  {
+   "id": "f:core/field_geo_point.go",
+   "parent": "pb.data.fields.values",
+   "name": "Geo point field",
+   "kind": "module",
+   "summary": "Stores a latitude and longitude pair as a JavaScript Object Notation (JSON) object.",
+   "detail": "PrepareValue scans maps, JavaScript Object Notation (JSON) text or types.GeoPoint into a GeoPoint. ValidateValue treats lat 0 and lon 0 as empty and otherwise checks latitude within -90 to 90 and longitude within -180 to 180.",
+   "paths": [
+    "core/field_geo_point.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Column: JavaScript Object Notation (JSON) DEFAULT {\"lon\":0,\"lat\":0} NOT NULL",
+    "Field type name is geoPoint"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go",
+   "parent": "pb.data.fields.file",
+   "name": "File field implementation",
+   "kind": "module",
+   "summary": "Holds uploaded file names, validates new uploads and uploads, deletes and cleans up files around the record save.",
+   "detail": "FileField stores only file names. New files arrive as *filesystem.File and are uploaded in the create or update execute step; replaced or removed names are remembered and deleted after the save. Failures delete the newly uploaded files again. It also reports a request body size allowance and offers :unsaved getters and +, - setter modifiers.",
+   "paths": [
+    "core/field_file.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Default maximum file size is 5 MiB per file",
+    "Thumbs must match WxH with optional t, b or f suffix; 0x0 is rejected",
+    "Protected files need a file token to be read"
+   ]
+  },
+  {
+   "id": "f:core/field_relation.go",
+   "parent": "pb.data.fields.relation",
+   "name": "Relation field implementation",
+   "kind": "module",
+   "summary": "Stores ids of records from another collection and checks that they exist.",
+   "detail": "RelationField is single mode (TEXT column) or multiple mode (JavaScript Object Notation (JSON) array, MaxSelect above 1). ValidateValue enforces Required, MinSelect and MaxSelect and then counts matching rows in the related collection table. CascadeDelete is read by the record delete code.",
+   "paths": [
+    "core/field_relation.go"
+   ],
+   "tech": [
+    "Go"
+   ],
+   "facts": [
+    "Related collection cannot be changed once the field exists",
+    "Only view collections may relate to other views"
+   ]
+  },
+  {
+   "id": "f:core/validators/db.go",
+   "parent": "pb.data.fields.validators",
+   "name": "Database validators",
+   "kind": "module",
+   "summary": "Checks that an id is unused in a table and turns SQLite unique errors into per-field validation errors.",
+   "detail": "UniqueId runs a one-row select by id. NormalizeUniqueIndexError looks for \"unique constraint failed\" in the error text and matches table.field pairs to build a validation.Errors map.",
+   "paths": [
+    "core/validators/db.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "f:core/validators/equal.go",
+   "parent": "pb.data.fields.validators",
+   "name": "Equality validator",
+   "kind": "module",
+   "summary": "Validates that a value equals a given value, following pointers and treating two nils as equal.",
+   "detail": "Equal returns a rule that calls compareValues: direct comparison, then nil check, then reflection with pointer dereferencing. Panics from uncomparable types are recovered as not equal.",
+   "paths": [
+    "core/validators/equal.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "f:core/validators/file.go",
+   "parent": "pb.data.fields.validators",
+   "name": "Upload validators",
+   "kind": "module",
+   "summary": "Checks the size and the detected content type of an uploaded file.",
+   "detail": "UploadedFileSize compares File.Size with a limit. UploadedFileMimeType reads the file stream, detects its type with the mimetype library and accepts only types in the list.",
+   "paths": [
+    "core/validators/file.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "f:core/validators/string.go",
+   "parent": "pb.data.fields.validators",
+   "name": "String validators",
+   "kind": "module",
+   "summary": "Checks that a string is a valid regular expression, or an Internet Protocol (IP) address or Classless Inter-Domain Routing (CIDR) subnet.",
+   "detail": "IsRegex compiles the value with regexp. IPOrSubnet tries netip.ParsePrefix and then netip.ParseAddr.",
+   "paths": [
+    "core/validators/string.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "f:core/validators/validators.go",
+   "parent": "pb.data.fields.validators",
+   "name": "Validators base",
+   "kind": "module",
+   "summary": "Defines the shared unsupported-type error and merges two validation error values.",
+   "detail": "JoinValidationErrors merges two validation.Errors maps (second wins on conflict) or falls back to errors.Join. cutStr shortens long file names in messages.",
+   "paths": [
+    "core/validators/validators.go"
+   ],
+   "tech": [
+    "Go"
+   ]
+  },
+  {
+   "id": "f:core/field_autodate_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Autodate field tests",
+   "kind": "test",
+   "summary": "Tests for field_autodate.go: base methods, column type, value preparation, settings validation, setter and the intercept that sets timestamps and renews them on resave.",
+   "paths": [
+    "core/field_autodate_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_bool_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Bool field tests",
+   "kind": "test",
+   "summary": "Tests for field_bool.go: base methods, column type, value preparation and validation.",
+   "paths": [
+    "core/field_bool_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_date_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Date field tests",
+   "kind": "test",
+   "summary": "Tests for field_date.go: base methods, column type, parsing and min and max validation.",
+   "paths": [
+    "core/field_date_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_editor_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Editor field tests",
+   "kind": "test",
+   "summary": "Tests for field_editor.go: value validation, size limit calculation and settings validation.",
+   "paths": [
+    "core/field_editor_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_email_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Email field tests",
+   "kind": "test",
+   "summary": "Tests for field_email.go: format and domain list validation.",
+   "paths": [
+    "core/field_email_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_file_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "File field tests",
+   "kind": "test",
+   "summary": "Tests for field_file.go: uploads, deletes, getters, setters, interceptor with and without a transaction and body size calculation.",
+   "paths": [
+    "core/field_file_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_geo_point_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Geo point field tests",
+   "kind": "test",
+   "summary": "Tests for field_geo_point.go: preparation from maps and JavaScript Object Notation (JSON) and coordinate range validation.",
+   "paths": [
+    "core/field_geo_point_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_json_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "JSON field tests",
+   "kind": "test",
+   "summary": "Tests for field_json.go: string normalization, size limit and required checks.",
+   "paths": [
+    "core/field_json_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_number_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Number field tests",
+   "kind": "test",
+   "summary": "Tests for field_number.go: casting, range, whole number checks and the add and subtract setters.",
+   "paths": [
+    "core/field_number_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_password_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Password field tests",
+   "kind": "test",
+   "summary": "Tests for field_password.go: hashing, driver value, validation, setter and getter keys.",
+   "paths": [
+    "core/field_password_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_relation_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Relation field tests",
+   "kind": "test",
+   "summary": "Tests for field_relation.go: single and multiple values, existence check, settings and setter keys.",
+   "paths": [
+    "core/field_relation_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_select_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Select field tests",
+   "kind": "test",
+   "summary": "Tests for field_select.go: single and multiple values, allowed values and setter keys.",
+   "paths": [
+    "core/field_select_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_text_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Text field tests",
+   "kind": "test",
+   "summary": "Tests for field_text.go: length, pattern, primary key rules, autogenerate and setters.",
+   "paths": [
+    "core/field_text_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_url_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "URL field tests",
+   "kind": "test",
+   "summary": "Tests for field_url.go: format and host list validation.",
+   "paths": [
+    "core/field_url_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Shared field test helpers",
+   "kind": "test",
+   "summary": "Tests for field.go: shared helpers that check the base methods and the default id, name and help rules for every field type.",
+   "paths": [
+    "core/field_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/fields_list_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Fields list tests",
+   "kind": "test",
+   "summary": "Tests for fields_list.go: add, replace, positioned add, removal, lookup, cloning and JavaScript Object Notation (JSON) and database conversion.",
+   "paths": [
+    "core/fields_list_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/validators/db_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Database validator tests",
+   "kind": "test",
+   "summary": "Tests for db.go: unique id lookup and unique index error normalization.",
+   "paths": [
+    "core/validators/db_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/validators/equal_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Equal validator test",
+   "kind": "test",
+   "summary": "Tests for equal.go: comparison cases for values and pointers; the function is not named Test so go test skips it.",
+   "paths": [
+    "core/validators/equal_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/validators/file_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Upload validator tests",
+   "kind": "test",
+   "summary": "Tests for file.go: file size and content type rules.",
+   "paths": [
+    "core/validators/file_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/validators/string_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "String validator tests",
+   "kind": "test",
+   "summary": "Tests for string.go: regular expression and Internet Protocol (IP) or subnet checks.",
+   "paths": [
+    "core/validators/string_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/validators/validators_test.go",
+   "parent": "pb.data.fields.tests",
+   "name": "Validators base tests",
+   "kind": "test",
+   "summary": "Tests for validators.go: merging of validation error values.",
+   "paths": [
+    "core/validators/validators_test.go"
+   ],
+   "tech": [
+    "Go",
+    "testing"
+   ]
+  },
+  {
+   "id": "f:core/field.go#Field",
+   "parent": "f:core/field.go",
+   "name": "Field",
+   "kind": "class",
+   "summary": "The interface every field type implements: identity flags, column type, value preparation and the two validators.",
+   "detail": "GetId, GetName, GetSystem and GetHidden with their setters expose the field metadata. Type returns the unique type name. ColumnType gives the SQLite column definition used when a collection table is created or altered. PrepareValue turns a raw input into the typed record value and also builds default values when a record is constructed. ValidateValue checks a record value, ValidateSettings checks the field options.",
+   "paths": [
+    "core/field.go:70"
+   ],
+   "signature": "type Field interface"
+  },
+  {
+   "id": "f:core/field.go#Fields",
+   "parent": "f:core/field.go",
+   "name": "Fields registry",
+   "kind": "data",
+   "summary": "A map from field type name to a factory function; each field file registers itself in init.",
+   "detail": "FieldsList.UnmarshalJSON looks up the \"type\" key here to build a blank field, and application code can add a custom field type by adding a factory.",
+   "paths": [
+    "core/field.go:67"
+   ],
+   "signature": "var Fields = map[string]FieldFactoryFunc{}"
+  },
+  {
+   "id": "f:core/field.go#FieldFactoryFunc",
+   "parent": "f:core/field.go",
+   "name": "FieldFactoryFunc",
+   "kind": "class",
+   "summary": "The type of the factory function stored in the Fields registry.",
+   "paths": [
+    "core/field.go:64"
+   ],
+   "signature": "type FieldFactoryFunc func() Field"
+  },
+  {
+   "id": "f:core/field.go#RecordInterceptor",
+   "parent": "f:core/field.go",
+   "name": "RecordInterceptor",
+   "kind": "class",
+   "summary": "Optional field interface: wraps a record action (validate, create, update, delete and their after steps) to add work around it.",
+   "detail": "Record.callFieldInterceptors nests every field that implements it around the action function. A field must call actionFunc itself to let the action run. File, text, autodate and password fields use it.",
+   "paths": [
+    "core/field.go:171"
+   ],
+   "signature": "Intercept(ctx, app, record, actionName, actionFunc) error"
+  },
+  {
+   "id": "f:core/field.go#DriverValuer",
+   "parent": "f:core/field.go",
+   "name": "DriverValuer",
+   "kind": "class",
+   "summary": "Optional field interface: exports the value written to the database column.",
+   "detail": "Record.dbExport uses it when present and otherwise writes the raw value. Select, relation, file and password fields use it.",
+   "paths": [
+    "core/field.go:158"
+   ],
+   "signature": "DriverValue(record *Record) (driver.Value, error)"
+  },
+  {
+   "id": "f:core/field.go#MultiValuer",
+   "parent": "f:core/field.go",
+   "name": "MultiValuer",
+   "kind": "class",
+   "summary": "Optional field interface: tells whether the field holds several values.",
+   "paths": [
+    "core/field.go:164"
+   ],
+   "signature": "IsMultiple() bool"
+  },
+  {
+   "id": "f:core/field.go#MaxBodySizeCalculator",
+   "parent": "f:core/field.go",
+   "name": "MaxBodySizeCalculator",
+   "kind": "class",
+   "summary": "Optional field interface: reports the largest request body bytes the field value may need.",
+   "detail": "The record route body limit middleware adds the result of every field to the default body limit.",
+   "paths": [
+    "core/field.go:117"
+   ],
+   "signature": "CalculateMaxBodySize() int64"
+  },
+  {
+   "id": "f:core/field.go#SetterFinder",
+   "parent": "f:core/field.go",
+   "name": "SetterFinder",
+   "kind": "class",
+   "summary": "Optional field interface: maps a record key, possibly with a modifier such as name+, to a setter function.",
+   "paths": [
+    "core/field.go:122"
+   ],
+   "signature": "FindSetter(key string) SetterFunc"
+  },
+  {
+   "id": "f:core/field.go#GetterFinder",
+   "parent": "f:core/field.go",
+   "name": "GetterFinder",
+   "kind": "class",
+   "summary": "Optional field interface: maps a record key, possibly with a modifier such as name:hash, to a getter function.",
+   "paths": [
+    "core/field.go:139"
+   ],
+   "signature": "FindGetter(key string) GetterFunc"
+  },
+  {
+   "id": "f:core/field.go#DefaultFieldNameValidationRule",
+   "parent": "f:core/field.go",
+   "name": "DefaultFieldNameValidationRule",
+   "kind": "function",
+   "summary": "Shared rule for a field name: required, 1 to 100 word characters, not reserved and without _via_.",
+   "detail": "Every field ValidateSettings applies it to its Name. The exclusion list holds null, true, false, _rowid_ and the dynamic names collectionId, collectionName and expand.",
+   "paths": [
+    "core/field.go:234"
+   ],
+   "signature": "func DefaultFieldNameValidationRule(value any) error"
+  },
+  {
+   "id": "f:core/field.go#DefaultFieldIdValidationRule",
+   "parent": "f:core/field.go",
+   "name": "DefaultFieldIdValidationRule",
+   "kind": "function",
+   "summary": "Shared rule for a field id: required, 1 to 100 characters.",
+   "paths": [
+    "core/field.go:208"
+   ],
+   "signature": "func DefaultFieldIdValidationRule(value any) error"
+  },
+  {
+   "id": "f:core/field.go#DefaultFieldHelpValidationRule",
+   "parent": "f:core/field.go",
+   "name": "DefaultFieldHelpValidationRule",
+   "kind": "function",
+   "summary": "Shared rule for the optional help text: when set, 1 to 300 characters.",
+   "paths": [
+    "core/field.go:188"
+   ],
+   "signature": "func DefaultFieldHelpValidationRule(value any) error"
+  },
+  {
+   "id": "f:core/field.go#checkForVia",
+   "parent": "f:core/field.go",
+   "name": "checkForVia()",
+   "kind": "function",
+   "summary": "Rejects any name containing _via_, which the filter language uses for back-relations.",
+   "paths": [
+    "core/field.go:257"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList",
+   "kind": "class",
+   "summary": "The ordered slice of fields that a collection keeps in its Fields member.",
+   "detail": "Implements json.Marshaler and Unmarshaler plus driver.Valuer and sql.Scanner so the whole list is one JavaScript Object Notation (JSON) column in the collections table.",
+   "paths": [
+    "core/fields_list.go:23"
+   ],
+   "signature": "type FieldsList []Field"
+  },
+  {
+   "id": "f:core/fields_list.go#NewFieldsList",
+   "parent": "f:core/fields_list.go",
+   "name": "NewFieldsList()",
+   "kind": "function",
+   "summary": "Builds a list from the given fields, adding each through add so ids are generated and duplicates replaced.",
+   "paths": [
+    "core/fields_list.go:12"
+   ],
+   "signature": "func NewFieldsList(fields ...Field) FieldsList"
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.add",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.add()",
+   "kind": "function",
+   "summary": "Inserts or replaces one field: generates a default id, finds an existing field by id or name and puts the new one in place or at the requested position.",
+   "detail": "With no id set, the id is the type name plus a cyclic redundancy check (CRC32) of the name, made unique with a numeric suffix, and the match is by name (the original id is reused so a rename keeps its identity). With an id, the match is by id. Position below zero replaces in place or appends.",
+   "paths": [
+    "core/fields_list.go:208"
+   ],
+   "signature": "func (l *FieldsList) add(pos int, newField Field)",
+   "code": "\tnewFieldId := newField.GetId()\n\n\t// set default id\n\tif newFieldId == \"\" {\n\t\treplaceByName = true\n\n\t\tbaseId := newField.Type() + crc32Checksum(newField.GetName())\n\t\tnewFieldId = baseId\n\t\tfor i := 2; i < 1000; i++ {\n\t\t\tif l.GetById(newFieldId) == nil {\n\t\t\t\tbreak // already unique\n\t\t\t}\n\t\t\tnewFieldId = baseId + strconv.Itoa(i)\n\t\t}\n\t\tnewField.SetId(newFieldId)"
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.Add",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.Add()",
+   "kind": "function",
+   "summary": "Adds fields, replacing existing ones with the same id or name, otherwise appending.",
+   "paths": [
+    "core/fields_list.go:118"
+   ],
+   "signature": "func (l *FieldsList) Add(fields ...Field)"
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.AddAt",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.AddAt()",
+   "kind": "function",
+   "summary": "Like Add but inserts or moves the fields to a given position, clamped to the end of the list.",
+   "paths": [
+    "core/fields_list.go:129"
+   ],
+   "signature": "func (l *FieldsList) AddAt(pos int, fields ...Field)"
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.AddMarshaledJSON",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.AddMarshaledJSON()",
+   "kind": "function",
+   "summary": "Parses one field object or an array of them from JavaScript Object Notation (JSON) and adds them.",
+   "paths": [
+    "core/fields_list.go:154"
+   ],
+   "signature": "func (l *FieldsList) AddMarshaledJSON(rawJSON []byte) error"
+  },
+  {
+   "id": "f:core/fields_list.go#marshaledJSONtoFieldsList",
+   "parent": "f:core/fields_list.go",
+   "name": "marshaledJSONtoFieldsList()",
+   "kind": "function",
+   "summary": "Unmarshals raw JavaScript Object Notation (JSON) into a list, retrying with the text wrapped in brackets so a single object also works.",
+   "paths": [
+    "core/fields_list.go:181"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.GetById",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.GetById()",
+   "kind": "function",
+   "summary": "Returns the field with the given id, or nil.",
+   "paths": [
+    "core/fields_list.go:64"
+   ],
+   "signature": "func (l FieldsList) GetById(fieldId string) Field"
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.GetByName",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.GetByName()",
+   "kind": "function",
+   "summary": "Returns the field with the given name, or nil.",
+   "paths": [
+    "core/fields_list.go:74"
+   ],
+   "signature": "func (l FieldsList) GetByName(fieldName string) Field"
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.RemoveById",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.RemoveById()",
+   "kind": "function",
+   "summary": "Removes the field with the given id; does nothing when it is missing.",
+   "paths": [
+    "core/fields_list.go:86"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.Clone",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.Clone()",
+   "kind": "function",
+   "summary": "Deep-copies the list by marshalling it to JavaScript Object Notation (JSON) and unmarshalling it again.",
+   "paths": [
+    "core/fields_list.go:26"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.FieldNames",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.FieldNames()",
+   "kind": "function",
+   "summary": "Returns the names of all fields in order; record forms use it to match unique index errors.",
+   "paths": [
+    "core/fields_list.go:41"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go#fieldWithType.UnmarshalJSON",
+   "parent": "f:core/fields_list.go",
+   "name": "fieldWithType.UnmarshalJSON()",
+   "kind": "function",
+   "summary": "Reads the \"type\" key, builds a blank field from the Fields registry and unmarshals the object into it.",
+   "detail": "An unknown or missing type returns an error that includes the raw data. This is how every stored field definition becomes a concrete struct such as *TextField.",
+   "paths": [
+    "core/fields_list.go:293"
+   ],
+   "signature": "func (fwt *fieldWithType) UnmarshalJSON(data []byte) error",
+   "code": "\tfactory, ok := Fields[t.Type]\n\tif !ok {\n\t\treturn fmt.Errorf(\"missing or unknown field type in %s\", data)\n\t}\n\n\tfwt.Type = t.Type\n\tfwt.Field = factory()\n\n\t// unmarshal the rest of the data into the created field\n\tif err := json.Unmarshal(data, fwt.Field); err != nil {\n\t\treturn fmt.Errorf(\"failed to unmarshal field: %w\", err)\n\t}\n\n\treturn nil"
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.UnmarshalJSON",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.UnmarshalJSON()",
+   "kind": "function",
+   "summary": "Decodes an array of typed field objects, resets the list and adds each field through add.",
+   "paths": [
+    "core/fields_list.go:318"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.MarshalJSON",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.MarshalJSON()",
+   "kind": "function",
+   "summary": "Encodes every field as a flat object with its type added, using deterministic key order.",
+   "paths": [
+    "core/fields_list.go:335"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.Value",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.Value()",
+   "kind": "function",
+   "summary": "Returns the JavaScript Object Notation (JSON) text of the list so it can be stored in the database column.",
+   "paths": [
+    "core/fields_list.go:362"
+   ]
+  },
+  {
+   "id": "f:core/fields_list.go#FieldsList.Scan",
+   "parent": "f:core/fields_list.go",
+   "name": "FieldsList.Scan()",
+   "kind": "function",
+   "summary": "Reads the database column (string, bytes or null) back into the list; empty values become an empty list.",
+   "paths": [
+    "core/fields_list.go:370"
+   ]
+  },
+  {
+   "id": "f:core/field_text.go#TextField",
+   "parent": "f:core/field_text.go",
+   "name": "TextField",
+   "kind": "class",
+   "summary": "Field struct for strings with Min, Max, Pattern, AutogeneratePattern, Required and PrimaryKey options.",
+   "detail": "ColumnType is TEXT DEFAULT empty string, or for a primary key a column whose default is the letter r plus 7 random bytes in hex. PrepareValue casts to string. Settings reject a primary key not named id, composite primary keys, hidden primary keys and invalid patterns.",
+   "paths": [
+    "core/field_text.go:60"
+   ],
+   "facts": [
+    "The primary key must be required, not hidden and named \"id\""
+   ]
+  },
+  {
+   "id": "f:core/field_text.go#TextField.ValidateValue",
+   "parent": "f:core/field_text.go",
+   "name": "TextField.ValidateValue()",
+   "kind": "function",
+   "summary": "Checks the string value, with extra rules when the field is the record primary key.",
+   "detail": "For an existing record the primary key must equal the last saved one. For a new record whose pattern is not the default lowercase one, it looks for a case-insensitive duplicate with a database query. Then ValidatePlainValue runs.",
+   "paths": [
+    "core/field_text.go:179"
+   ],
+   "signature": "func (f *TextField) ValidateValue(ctx, app, record) error"
+  },
+  {
+   "id": "f:core/field_text.go#TextField.ValidatePlainValue",
+   "parent": "f:core/field_text.go",
+   "name": "TextField.ValidatePlainValue()",
+   "kind": "function",
+   "summary": "Validates a string against required, length, pattern and (for primary keys) forbidden-character and reserved-name rules.",
+   "detail": "Length counts runes; the maximum is 5000 when Max is zero. Primary keys using a custom pattern are also checked against forbidden filename characters and Windows reserved names such as CON and NUL, because the id becomes a folder name.",
+   "paths": [
+    "core/field_text.go:223"
+   ],
+   "signature": "func (f *TextField) ValidatePlainValue(value string) error",
+   "code": "\tlength := len([]rune(value))\n\n\tif f.Min > 0 && length < f.Min {\n\t\treturn validation.NewError(\"validation_min_text_constraint\", \"Must be at least {{.min}} character(s).\").\n\t\t\tSetParams(map[string]any{\"min\": f.Min})\n\t}\n\n\tmax := f.Max\n\tif max == 0 {\n\t\tmax = 5000\n\t}\n\n\tif max > 0 && length > max {\n\t\treturn validation.NewError(\"validation_max_text_constraint\", \"Must be no more than {{.max}} character(s).\").\n\t\t\tSetParams(map[string]any{\"max\": max})"
+  },
+  {
+   "id": "f:core/field_text.go#TextField.checkAutogeneratePattern",
+   "parent": "f:core/field_text.go",
+   "name": "TextField.checkAutogeneratePattern()",
+   "kind": "function",
+   "summary": "Generates 10 sample values from the autogenerate pattern and requires each to pass the field own rules.",
+   "paths": [
+    "core/field_text.go:323"
+   ]
+  },
+  {
+   "id": "f:core/field_text.go#TextField.Intercept",
+   "parent": "f:core/field_text.go",
+   "name": "TextField.Intercept()",
+   "kind": "function",
+   "summary": "On validate and create, fills an empty text value of a new record from the autogenerate pattern.",
+   "paths": [
+    "core/field_text.go:349"
+   ],
+   "signature": "func (f *TextField) Intercept(ctx, app, record, actionName, actionFunc) error"
+  },
+  {
+   "id": "f:core/field_text.go#TextField.FindSetter",
+   "parent": "f:core/field_text.go",
+   "name": "TextField.FindSetter()",
+   "kind": "function",
+   "summary": "Maps the field name to a string setter and name:autogenerate to a setter that appends a random generated suffix.",
+   "paths": [
+    "core/field_text.go:377"
+   ]
+  },
+  {
+   "id": "f:core/field_number.go#NumberField.ValidateValue",
+   "parent": "f:core/field_number.go",
+   "name": "NumberField.ValidateValue()",
+   "kind": "function",
+   "summary": "Checks the float value for NaN, infinities, whole number only, minimum and maximum; zero counts as empty.",
+   "paths": [
+    "core/field_number.go:139"
+   ]
+  },
+  {
+   "id": "f:core/field_number.go#NumberField.FindSetter",
+   "parent": "f:core/field_number.go",
+   "name": "NumberField.FindSetter()",
+   "kind": "function",
+   "summary": "Maps name to set, name+ to add and name- to subtract.",
+   "paths": [
+    "core/field_number.go:212"
+   ]
+  },
+  {
+   "id": "f:core/field_email.go#EmailField.ValidateValue",
+   "parent": "f:core/field_email.go",
+   "name": "EmailField.ValidateValue()",
+   "kind": "function",
+   "summary": "Validates required, email format and the OnlyDomains or ExceptDomains lists.",
+   "paths": [
+    "core/field_email.go:122"
+   ]
+  },
+  {
+   "id": "f:core/field_url.go#URLField.ValidateValue",
+   "parent": "f:core/field_url.go",
+   "name": "URLField.ValidateValue()",
+   "kind": "function",
+   "summary": "Validates required, web address (URL) format and the host lists.",
+   "paths": [
+    "core/field_url.go:122"
+   ]
+  },
+  {
+   "id": "f:core/field_editor.go#EditorField.ValidateValue",
+   "parent": "f:core/field_editor.go",
+   "name": "EditorField.ValidateValue()",
+   "kind": "function",
+   "summary": "Validates required and that the string is no longer than the allowed bytes.",
+   "paths": [
+    "core/field_editor.go:126"
+   ]
+  },
+  {
+   "id": "f:core/field_editor.go#EditorField.CalculateMaxBodySize",
+   "parent": "f:core/field_editor.go",
+   "name": "EditorField.CalculateMaxBodySize()",
+   "kind": "function",
+   "summary": "Returns MaxSize, or the 5 MiB default when it is zero or less.",
+   "paths": [
+    "core/field_editor.go:161"
+   ]
+  },
+  {
+   "id": "f:core/field_bool.go#BoolField.ValidateValue",
+   "parent": "f:core/field_bool.go",
+   "name": "BoolField.ValidateValue()",
+   "kind": "function",
+   "summary": "Requires a bool and, if required, requires it to be true.",
+   "paths": [
+    "core/field_bool.go:109"
+   ]
+  },
+  {
+   "id": "f:core/field_date.go#DateField.ValidateValue",
+   "parent": "f:core/field_date.go",
+   "name": "DateField.ValidateValue()",
+   "kind": "function",
+   "summary": "Skips zero dates (failing if required) and checks the date against Min and Max.",
+   "paths": [
+    "core/field_date.go:122"
+   ]
+  },
+  {
+   "id": "f:core/field_date.go#DateField.checkRange",
+   "parent": "f:core/field_date.go",
+   "name": "DateField.checkRange()",
+   "kind": "function",
+   "summary": "Settings rule that requires Max to lie within the allowed range given by Min.",
+   "paths": [
+    "core/field_date.go:160"
+   ]
+  },
+  {
+   "id": "f:core/field_autodate.go#AutodateField.Intercept",
+   "parent": "f:core/field_autodate.go",
+   "name": "AutodateField.Intercept()",
+   "kind": "function",
+   "summary": "Sets the field to the current time before the create or update execute step when that action is enabled and the value was not changed by the caller.",
+   "detail": "The \"last known\" value is kept in an internal record key so that after a failed save the timestamp is renewed on the next save; after a successful save the stored value becomes the last known one.",
+   "paths": [
+    "core/field_autodate.go:165"
+   ],
+   "signature": "func (f *AutodateField) Intercept(ctx, app, record, actionName, actionFunc) error",
+   "code": "\tswitch actionName {\n\tcase InterceptorActionCreateExecute:\n\t\t// ignore if a date different from the old one was manually set with SetRaw\n\t\tif f.OnCreate && record.GetDateTime(f.Name).Equal(f.getLastKnownValue(record)) {\n\t\t\tnow := types.NowDateTime()\n\t\t\trecord.SetRaw(f.Name, now)\n\t\t\trecord.SetRaw(autodateLastKnownPrefix+f.Name, now) // eagerly set so that it can be renewed on resave after failure\n\t\t}\n\n\t\tif err := actionFunc(); err != nil {\n\t\t\treturn err\n\t\t}\n\n\t\trecord.SetRaw(autodateLastKnownPrefix+f.Name, record.GetRaw(f.Name))\n"
+  },
+  {
+   "id": "f:core/field_autodate.go#AutodateField.getLastKnownValue",
+   "parent": "f:core/field_autodate.go",
+   "name": "AutodateField.getLastKnownValue()",
+   "kind": "function",
+   "summary": "Returns the remembered last value, or the original record value when nothing was remembered.",
+   "paths": [
+    "core/field_autodate.go:208"
+   ]
+  },
+  {
+   "id": "f:core/field_autodate.go#AutodateField.ValidateSettings",
+   "parent": "f:core/field_autodate.go",
+   "name": "AutodateField.ValidateSettings()",
+   "kind": "function",
+   "summary": "Requires OnCreate or OnUpdate and stops system autodate fields from flipping those flags.",
+   "paths": [
+    "core/field_autodate.go:124"
+   ]
+  },
+  {
+   "id": "f:core/field_select.go#SelectField.normalizeValue",
+   "parent": "f:core/field_select.go",
+   "name": "SelectField.normalizeValue()",
+   "kind": "function",
+   "summary": "Reduces input to unique strings; single mode keeps only the last one.",
+   "paths": [
+    "core/field_select.go:156"
+   ]
+  },
+  {
+   "id": "f:core/field_select.go#SelectField.DriverValue",
+   "parent": "f:core/field_select.go",
+   "name": "SelectField.DriverValue()",
+   "kind": "function",
+   "summary": "Returns the last value as text in single mode or a JavaScript Object Notation (JSON) array of strings in multiple mode.",
+   "paths": [
+    "core/field_select.go:170"
+   ]
+  },
+  {
+   "id": "f:core/field_select.go#SelectField.ValidateValue",
+   "parent": "f:core/field_select.go",
+   "name": "SelectField.ValidateValue()",
+   "kind": "function",
+   "summary": "Checks required, the number of values against MaxSelect and that each is in Values.",
+   "paths": [
+    "core/field_select.go:185"
+   ]
+  },
+  {
+   "id": "f:core/field_json.go#JSONField.PrepareValue",
+   "parent": "f:core/field_json.go",
+   "name": "JSONField.PrepareValue()",
+   "kind": "function",
+   "summary": "Normalizes a plain string into a JavaScript Object Notation (JSON) value (true, false, null, numbers, arrays and objects pass through, other text is quoted) and parses it.",
+   "detail": "This lets forms and multipart requests, which only carry strings, send JavaScript Object Notation (JSON) values.",
+   "paths": [
+    "core/field_json.go:121"
+   ],
+   "signature": "func (f *JSONField) PrepareValue(record *Record, raw any) (any, error)",
+   "code": "\t\tif str == \"\" {\n\t\t\traw = strconv.Quote(str)\n\t\t} else if str == \"null\" || str == \"true\" || str == \"false\" {\n\t\t\traw = str\n\t\t} else if ((str[0] >= '0' && str[0] <= '9') ||\n\t\t\tstr[0] == '-' ||\n\t\t\tstr[0] == '\"' ||\n\t\t\tstr[0] == '[' ||\n\t\t\tstr[0] == '{') &&\n\t\t\tis.JSON.Validate(str) == nil {\n\t\t\traw = str\n\t\t} else {\n\t\t\traw = strconv.Quote(str)\n\t\t}\n\t}"
+  },
+  {
+   "id": "f:core/field_json.go#JSONField.ValidateValue",
+   "parent": "f:core/field_json.go",
+   "name": "JSONField.ValidateValue()",
+   "kind": "function",
+   "summary": "Checks size, that the bytes are valid JavaScript Object Notation (JSON), and that required fields are not empty.",
+   "paths": [
+    "core/field_json.go:157"
+   ]
+  },
+  {
+   "id": "f:core/field_json.go#JSONField.CalculateMaxBodySize",
+   "parent": "f:core/field_json.go",
+   "name": "JSONField.CalculateMaxBodySize()",
+   "kind": "function",
+   "summary": "Returns MaxSize, or the 1 MiB default.",
+   "paths": [
+    "core/field_json.go:208"
+   ]
+  },
+  {
+   "id": "f:core/field_geo_point.go#GeoPointField.PrepareValue",
+   "parent": "f:core/field_geo_point.go",
+   "name": "GeoPointField.PrepareValue()",
+   "kind": "function",
+   "summary": "Scans any supported input into a types.GeoPoint.",
+   "paths": [
+    "core/field_geo_point.go:114"
+   ]
+  },
+  {
+   "id": "f:core/field_geo_point.go#GeoPointField.ValidateValue",
+   "parent": "f:core/field_geo_point.go",
+   "name": "GeoPointField.ValidateValue()",
+   "kind": "function",
+   "summary": "Checks latitude and longitude ranges; the all-zero point is empty.",
+   "paths": [
+    "core/field_geo_point.go:121"
+   ]
+  },
+  {
+   "id": "f:core/field_password.go#PasswordField",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordField",
+   "kind": "class",
+   "summary": "Field struct for bcrypt passwords with Min, Max, Pattern, Cost and Required options.",
+   "paths": [
+    "core/field_password.go:49"
+   ],
+   "facts": [
+    "Min is 1 to 71, Max up to 71",
+    "Cost between bcrypt.MinCost and bcrypt.MaxCost"
+   ]
+  },
+  {
+   "id": "f:core/field_password.go#PasswordFieldValue",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordFieldValue",
+   "kind": "class",
+   "summary": "The in-memory record value of a password field: the bcrypt hash, the plain text until saved, and any hashing error.",
+   "detail": "Validate compares a candidate password with the hash. Other areas read it to check passwords and to clear plain text after a form save.",
+   "paths": [
+    "core/field_password.go:311"
+   ],
+   "signature": "type PasswordFieldValue struct { LastError error; Hash string; Plain string }"
+  },
+  {
+   "id": "f:core/field_password.go#PasswordFieldValue.Validate",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordFieldValue.Validate()",
+   "kind": "function",
+   "summary": "Returns true when a candidate password matches the bcrypt hash.",
+   "paths": [
+    "core/field_password.go:317"
+   ]
+  },
+  {
+   "id": "f:core/field_password.go#PasswordField.setValue",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordField.setValue()",
+   "kind": "function",
+   "summary": "Hashes a non-empty plain password with bcrypt at the field cost and stores the value object on the record.",
+   "paths": [
+    "core/field_password.go:286"
+   ],
+   "signature": "func (f *PasswordField) setValue(record *Record, raw any)",
+   "code": "\tif fv.Plain != \"\" {\n\t\tcost := f.Cost\n\t\tif cost <= 0 {\n\t\t\tcost = bcrypt.DefaultCost\n\t\t}\n\n\t\thash, err := bcrypt.GenerateFromPassword([]byte(fv.Plain), cost)\n\t\tif err != nil {\n\t\t\tfv.LastError = err\n\t\t}\n\n\t\tfv.Hash = string(hash)\n\t}\n\n\trecord.SetRaw(f.Name, fv)"
+  },
+  {
+   "id": "f:core/field_password.go#PasswordField.getPasswordValue",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordField.getPasswordValue()",
+   "kind": "function",
+   "summary": "Reads the record value as a PasswordFieldValue, accepting a ready bcrypt hash string that starts with $2.",
+   "paths": [
+    "core/field_password.go:226"
+   ]
+  },
+  {
+   "id": "f:core/field_password.go#PasswordField.ValidateValue",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordField.ValidateValue()",
+   "kind": "function",
+   "summary": "Returns a hashing error if any, checks required on the hash, and checks length and pattern of the plain password.",
+   "paths": [
+    "core/field_password.go:164"
+   ]
+  },
+  {
+   "id": "f:core/field_password.go#PasswordField.Intercept",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordField.Intercept()",
+   "kind": "function",
+   "summary": "Clears the plain password from memory after a successful create or update.",
+   "paths": [
+    "core/field_password.go:243"
+   ]
+  },
+  {
+   "id": "f:core/field_password.go#PasswordField.DriverValue",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordField.DriverValue()",
+   "kind": "function",
+   "summary": "Writes the bcrypt hash to the column and returns any hashing error.",
+   "paths": [
+    "core/field_password.go:151"
+   ]
+  },
+  {
+   "id": "f:core/field_password.go#PasswordField.FindGetter",
+   "parent": "f:core/field_password.go",
+   "name": "PasswordField.FindGetter()",
+   "kind": "function",
+   "summary": "Maps name to the plain password and name:hash to the hash.",
+   "paths": [
+    "core/field_password.go:261"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField",
+   "parent": "f:core/field_file.go",
+   "name": "FileField",
+   "kind": "class",
+   "summary": "Field struct for file names with MaxSize, MaxSelect, MimeTypes, Thumbs, Protected and Required options.",
+   "detail": "Single mode uses a TEXT column holding one file name; multiple mode (MaxSelect above 1) uses a JavaScript Object Notation (JSON) array of names. New files are *filesystem.File values on the record until the save finishes, after which they are replaced by their names.",
+   "paths": [
+    "core/field_file.go:76"
+   ],
+   "facts": [
+    "MaxSize 0 means the 5 MiB default"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.Intercept",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.Intercept()",
+   "kind": "function",
+   "summary": "Wraps record save: uploads before the database write, cleans up on failure, and deletes replaced files after success.",
+   "detail": "On create or update execute it records the old value, uploads new files, runs the write, and on error deletes the new uploads; on success it remembers files to delete. After create or update it deletes the remembered files. After a failed commit outside a transaction it removes new uploads and, for new records, an empty record folder.",
+   "paths": [
+    "core/field_file.go:336"
+   ],
+   "signature": "func (f *FileField) Intercept(ctx, app, record, actionName, actionFunc) error",
+   "code": "\t\toldValue := f.getLatestOldValue(app, record)\n\n\t\terr := f.processFilesToUpload(ctx, app, record)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\n\t\terr = actionFunc()\n\t\tif err != nil {\n\t\t\treturn errors.Join(err, f.afterRecordExecuteFailure(newContextIfInvalid(ctx), app, record))\n\t\t}\n\n\t\tf.rememberFilesToDelete(app, record, oldValue)\n\n\t\tf.afterRecordExecuteSuccess(newContextIfInvalid(ctx), app, record)"
+  },
+  {
+   "id": "f:core/field_file.go#FileField.ValidateValue",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.ValidateValue()",
+   "kind": "function",
+   "summary": "Checks required, that only existing names or real uploads are submitted, the file count, and each upload name, size and Multipurpose Internet Mail Extensions (MIME) type.",
+   "detail": "New plain string names are rejected as invalid new files, so a client cannot claim a file that was never uploaded. Upload names must be 1 to 150 characters and may not start with a dot or slash.",
+   "paths": [
+    "core/field_file.go:241"
+   ],
+   "signature": "func (f *FileField) ValidateValue(ctx, app, record) error",
+   "code": "\toldExistingStrings := f.toSliceValue(f.getLatestOldValue(app, record))\n\texistingStrings := list.ToInterfaceSlice(f.extractPlainStrings(files))\n\taddedStrings := f.excludeFiles(existingStrings, oldExistingStrings)\n\n\tif len(addedStrings) > 0 {\n\t\tinvalidFiles := make([]string, len(addedStrings))\n\t\tfor i, invalid := range addedStrings {\n\t\t\tinvalidStr := cast.ToString(invalid)\n\t\t\tif len(invalidStr) > 250 {\n\t\t\t\tinvalidStr = invalidStr[:250]\n\t\t\t}\n\t\t\tinvalidFiles[i] = invalidStr\n\t\t}\n\n\t\treturn validation.NewError(\"validation_invalid_file\", \"Invalid new files: {{.invalidFiles}}.\")."
+  },
+  {
+   "id": "f:core/field_file.go#FileField.ValidateSettings",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.ValidateSettings()",
+   "kind": "function",
+   "summary": "Validates id, name, help, non-negative MaxSelect and MaxSize and that each thumb size matches the allowed formats.",
+   "paths": [
+    "core/field_file.go:226"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.processFilesToUpload",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.processFilesToUpload()",
+   "kind": "function",
+   "summary": "Uploads each new file to the record folder in the filesystem and stops at the first failure, removing the files already uploaded.",
+   "detail": "The path is record.BaseFilesPath() plus the file name. A record without an id cannot upload. Partial uploads are not allowed.",
+   "paths": [
+    "core/field_file.go:512"
+   ],
+   "signature": "func (f *FileField) processFilesToUpload(ctx, app, record) error",
+   "code": "\tfor _, upload := range uploads {\n\t\tpath := record.BaseFilesPath() + \"/\" + upload.Name\n\t\tif err := fsys.UploadFile(upload, path); err == nil {\n\t\t\tsucceeded = append(succeeded, upload.Name)\n\t\t} else {\n\t\t\tfailed = append(failed, fmt.Errorf(\"%q: %w\", upload.Name, err))\n\t\t\tbreak // for now stop on the first error since we currently don't allow partial uploads\n\t\t}\n\t}\n\n\tif len(failed) > 0 {\n\t\t// cleanup - try to delete the successfully uploaded files (if any)\n\t\t_, cleanupErr := f.deleteFilesByNamesList(newContextIfInvalid(ctx), app, record, succeeded)\n\n\t\tfailed = append(failed, cleanupErr)"
+  },
+  {
+   "id": "f:core/field_file.go#FileField.processFilesToDelete",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.processFilesToDelete()",
+   "kind": "function",
+   "summary": "After a save, deletes the files that were marked for deletion and are no longer in the record value; failures stay marked.",
+   "paths": [
+    "core/field_file.go:476"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.rememberFilesToDelete",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.rememberFilesToDelete()",
+   "kind": "function",
+   "summary": "Compares the old and new names and stores the dropped ones under an internal record key for deletion after the save.",
+   "paths": [
+    "core/field_file.go:498"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.deleteNewlyUploadedFiles",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.deleteNewlyUploadedFiles()",
+   "kind": "function",
+   "summary": "Deletes the files uploaded in this save, used when the surrounding transaction fails after the field already finished.",
+   "paths": [
+    "core/field_file.go:554"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.deleteEmptyRecordDir",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.deleteEmptyRecordDir()",
+   "kind": "function",
+   "summary": "Deletes the record folder if it has no files, after a failed create.",
+   "paths": [
+    "core/field_file.go:454"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.deleteFilesByNamesList",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.deleteFilesByNamesList()",
+   "kind": "function",
+   "summary": "Deletes files and their thumbnail folders by name through the filesystem, returning the names that failed.",
+   "detail": "Names containing a slash or backslash are skipped. A missing file counts as deleted. For each deleted file it also removes the prefix thumbs_<name>/.",
+   "paths": [
+    "core/field_file.go:577"
+   ],
+   "signature": "func (f *FileField) deleteFilesByNamesList(ctx, app, record, filenames []string) ([]string, error)",
+   "code": "\tfor i := len(filenames) - 1; i >= 0; i-- {\n\t\tfilename := filenames[i]\n\t\tif filename == \"\" || strings.ContainsAny(filename, \"/\\\\\") {\n\t\t\tcontinue // empty or not a plain filename\n\t\t}\n\n\t\tpath := record.BaseFilesPath() + \"/\" + filename\n\n\t\terr := fsys.Delete(path)\n\t\tif err != nil && !errors.Is(err, filesystem.ErrNotFound) {\n\t\t\t// store the delete error\n\t\t\tfailures = append(failures, fmt.Errorf(\"file %d (%q): %w\", i, filename, err))\n\t\t} else {\n\t\t\t// remove the deleted file from the list\n\t\t\tfilenames = append(filenames[:i], filenames[i+1:]...)"
+  },
+  {
+   "id": "f:core/field_file.go#FileField.afterRecordExecuteSuccess",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.afterRecordExecuteSuccess()",
+   "kind": "function",
+   "summary": "Swaps uploaded file objects in the record value for their plain names and remembers the uploads.",
+   "paths": [
+    "core/field_file.go:416"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.afterRecordExecuteFailure",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.afterRecordExecuteFailure()",
+   "kind": "function",
+   "summary": "Deletes the files just uploaded when the database write failed.",
+   "paths": [
+    "core/field_file.go:432"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.getLatestOldValue",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.getLatestOldValue()",
+   "kind": "function",
+   "summary": "Reads the stored value of an existing record from the database, so old names are compared with what is really saved.",
+   "paths": [
+    "core/field_file.go:405"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.toSliceValue",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.toSliceValue()",
+   "kind": "function",
+   "summary": "Normalizes any input (file objects, names, lists) into a list of unique file objects or names.",
+   "paths": [
+    "core/field_file.go:728"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.normalizeValue",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.normalizeValue()",
+   "kind": "function",
+   "summary": "Returns the list in multiple mode, or only the last file in single mode.",
+   "paths": [
+    "core/field_file.go:714"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.excludeFiles",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.excludeFiles()",
+   "kind": "function",
+   "summary": "Returns the files of one list whose names are not in another list.",
+   "paths": [
+    "core/field_file.go:803"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.FindSetter",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.FindSetter()",
+   "kind": "function",
+   "summary": "Maps name, +name and name+ to set, prepend and append, and name- to remove files.",
+   "paths": [
+    "core/field_file.go:662"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.FindGetter",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.FindGetter()",
+   "kind": "function",
+   "summary": "Maps name to the raw value and name:unsaved to the list of files still waiting to be uploaded.",
+   "paths": [
+    "core/field_file.go:638"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.DriverValue",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.DriverValue()",
+   "kind": "function",
+   "summary": "Exports only file names: a JavaScript Object Notation (JSON) array in multiple mode, otherwise the last name.",
+   "paths": [
+    "core/field_file.go:207"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#FileField.CalculateMaxBodySize",
+   "parent": "f:core/field_file.go",
+   "name": "FileField.CalculateMaxBodySize()",
+   "kind": "function",
+   "summary": "Returns the maximum file size times the maximum number of files, so the request body limit allows a full upload.",
+   "paths": [
+    "core/field_file.go:326"
+   ]
+  },
+  {
+   "id": "f:core/field_file.go#newContextIfInvalid",
+   "parent": "f:core/field_file.go",
+   "name": "newContextIfInvalid()",
+   "kind": "function",
+   "summary": "Returns a fresh background context when the request context was cancelled, so cleanup still runs.",
+   "paths": [
+    "core/field_file.go:627"
+   ]
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField",
+   "kind": "class",
+   "summary": "Field struct for record references with CollectionId, CascadeDelete, MinSelect, MaxSelect and Required options.",
+   "paths": [
+    "core/field_relation.go:54"
+   ],
+   "facts": [
+    "Column: TEXT in single mode or JavaScript Object Notation (JSON) array in multiple mode"
+   ]
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField.ValidateValue",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField.ValidateValue()",
+   "kind": "function",
+   "summary": "Checks required, minimum and maximum counts and that every id exists in the related collection.",
+   "detail": "It loads the related collection from the cache and runs one count query on its table for the ids. The query error is ignored, so a database failure is reported as missing records.",
+   "paths": [
+    "core/field_relation.go:198"
+   ],
+   "signature": "func (f *RelationField) ValidateValue(ctx, app, record) error",
+   "code": "\t// check if the related records exist\n\t// ---\n\trelCollection, err := app.FindCachedCollectionByNameOrId(f.CollectionId)\n\tif err != nil {\n\t\treturn validation.NewError(\"validation_missing_rel_collection\", \"Relation connection is missing or cannot be accessed\")\n\t}\n\n\tvar total int\n\t_ = app.ConcurrentDB().\n\t\tSelect(\"count(*)\").\n\t\tFrom(relCollection.Name).\n\t\tAndWhere(dbx.In(\"id\", list.ToInterfaceSlice(ids)...)).\n\t\tRow(&total)\n\tif total != len(ids) {\n\t\treturn validation.NewError(\"validation_missing_rel_records\", \"Failed to find all relation records with the provided ids\")"
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField.ValidateSettings",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField.ValidateSettings()",
+   "kind": "function",
+   "summary": "Validates id, name, help, CollectionId, MinSelect and MaxSelect.",
+   "paths": [
+    "core/field_relation.go:240"
+   ]
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField.checkCollectionId",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField.checkCollectionId()",
+   "kind": "function",
+   "summary": "Rule that the related collection exists, is not changed from the saved field and is a view only when this collection is a view.",
+   "detail": "It reads the saved collection from the cache to compare the old CollectionId, then loads the target by id.",
+   "paths": [
+    "core/field_relation.go:251"
+   ],
+   "signature": "func (f *RelationField) checkCollectionId(app App, collection *Collection) validation.RuleFunc",
+   "code": "\t\t// prevent collectionId change\n\t\tif oldCollection != nil {\n\t\t\toldField, _ := oldCollection.Fields.GetById(f.Id).(*RelationField)\n\t\t\tif oldField != nil && oldField.CollectionId != v {\n\t\t\t\treturn validation.NewError(\n\t\t\t\t\t\"validation_field_relation_change\",\n\t\t\t\t\t\"The relation collection cannot be changed.\",\n\t\t\t\t)\n\t\t\t}\n\t\t}\n\n\t\trelCollection, _ := app.FindCachedCollectionByNameOrId(v)\n\n\t\t// validate collectionId\n\t\tif relCollection == nil || relCollection.Id != v {"
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField.normalizeValue",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField.normalizeValue()",
+   "kind": "function",
+   "summary": "Reduces input to unique ids; single mode keeps the last.",
+   "paths": [
+    "core/field_relation.go:169"
+   ]
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField.DriverValue",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField.DriverValue()",
+   "kind": "function",
+   "summary": "Returns the last id as text in single mode or a JavaScript Object Notation (JSON) string array in multiple mode.",
+   "paths": [
+    "core/field_relation.go:183"
+   ]
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField.FindSetter",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField.FindSetter()",
+   "kind": "function",
+   "summary": "Maps name, +name, name+ and name- to set, prepend, append and subtract of ids.",
+   "paths": [
+    "core/field_relation.go:305"
+   ]
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField.appendValue",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField.appendValue()",
+   "kind": "function",
+   "summary": "Appends new ids to the current unique ids and stores them through setValue.",
+   "paths": [
+    "core/field_relation.go:324"
+   ]
+  },
+  {
+   "id": "f:core/field_relation.go#RelationField.subtractValue",
+   "parent": "f:core/field_relation.go",
+   "name": "RelationField.subtractValue()",
+   "kind": "function",
+   "summary": "Removes the given ids from the current ids with list.SubtractSlice.",
+   "paths": [
+    "core/field_relation.go:346"
+   ]
+  },
+  {
+   "id": "f:core/validators/db.go#UniqueId",
+   "parent": "f:core/validators/db.go",
+   "name": "UniqueId()",
+   "kind": "function",
+   "summary": "Returns a rule that fails when a row with the same id already exists in the table.",
+   "paths": [
+    "core/validators/db.go:17"
+   ],
+   "signature": "func UniqueId(db dbx.Builder, tableName string) validation.RuleFunc"
+  },
+  {
+   "id": "f:core/validators/db.go#NormalizeUniqueIndexError",
+   "parent": "f:core/validators/db.go",
+   "name": "NormalizeUniqueIndexError()",
+   "kind": "function",
+   "summary": "Turns a SQLite \"unique constraint failed\" error into validation errors for the matching fields.",
+   "detail": "It lowercases the message and looks for \" table.field \" for each field name; the surrounding spaces avoid matching table names that only share a suffix.",
+   "paths": [
+    "core/validators/db.go:48"
+   ],
+   "signature": "func NormalizeUniqueIndexError(err error, tableOrAlias string, fieldNames []string) error"
+  },
+  {
+   "id": "f:core/validators/equal.go#Equal",
+   "parent": "f:core/validators/equal.go",
+   "name": "Equal()",
+   "kind": "function",
+   "summary": "Returns a rule that compares the validated value with a fixed value, including empty values.",
+   "paths": [
+    "core/validators/equal.go:22"
+   ],
+   "signature": "func Equal[T comparable](valueToCompare T) validation.RuleFunc"
+  },
+  {
+   "id": "f:core/validators/equal.go#compareValues",
+   "parent": "f:core/validators/equal.go",
+   "name": "compareValues()",
+   "kind": "function",
+   "summary": "Compares two values directly, then by nil-ness, then after dereferencing pointers with reflection.",
+   "paths": [
+    "core/validators/equal.go:32"
+   ]
+  },
+  {
+   "id": "f:core/validators/file.go#UploadedFileSize",
+   "parent": "f:core/validators/file.go",
+   "name": "UploadedFileSize()",
+   "kind": "function",
+   "summary": "Returns a rule that fails for an uploaded file larger than the limit.",
+   "paths": [
+    "core/validators/file.go:18"
+   ],
+   "signature": "func UploadedFileSize(maxBytes int64) validation.RuleFunc"
+  },
+  {
+   "id": "f:core/validators/file.go#UploadedFileMimeType",
+   "parent": "f:core/validators/file.go",
+   "name": "UploadedFileMimeType()",
+   "kind": "function",
+   "summary": "Returns a rule that detects the file type from its content and accepts only the listed types.",
+   "paths": [
+    "core/validators/file.go:50"
+   ],
+   "signature": "func UploadedFileMimeType(validTypes []string) validation.RuleFunc"
+  },
+  {
+   "id": "f:core/validators/string.go#IsRegex",
+   "parent": "f:core/validators/string.go",
+   "name": "IsRegex()",
+   "kind": "function",
+   "summary": "Fails when a string is not a valid regular expression; empty is allowed.",
+   "paths": [
+    "core/validators/string.go:15"
+   ],
+   "signature": "func IsRegex(value any) error"
+  },
+  {
+   "id": "f:core/validators/string.go#IPOrSubnet",
+   "parent": "f:core/validators/string.go",
+   "name": "IPOrSubnet()",
+   "kind": "function",
+   "summary": "Accepts an IPv4 or IPv6 address or a Classless Inter-Domain Routing (CIDR) subnet.",
+   "paths": [
+    "core/validators/string.go:34"
+   ],
+   "signature": "func IPOrSubnet(value any) error"
+  },
+  {
+   "id": "f:core/validators/validators.go#JoinValidationErrors",
+   "parent": "f:core/validators/validators.go",
+   "name": "JoinValidationErrors()",
+   "kind": "function",
+   "summary": "Merges two validation error sets, or falls back to errors.Join.",
+   "paths": [
+    "core/validators/validators.go:18"
+   ],
+   "signature": "func JoinValidationErrors(errA, errB error) error"
+  },
+  {
+   "id": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "parent": "f:core/validators/validators.go",
+   "name": "ErrUnsupportedValueType",
+   "kind": "data",
+   "summary": "The validation error all field validators return when a record value has an unexpected Go type.",
+   "paths": [
+    "core/validators/validators.go:11"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "f:core/field_autodate_test.go",
+   "to": "f:core/field_autodate.go",
+   "kind": "tests",
+   "label": "exercises field_autodate.go",
+   "evidence": "core/field_autodate_test.go:17"
+  },
+  {
+   "from": "f:core/field_bool_test.go",
+   "to": "f:core/field_bool.go",
+   "kind": "tests",
+   "label": "exercises field_bool.go",
+   "evidence": "core/field_bool_test.go:12"
+  },
+  {
+   "from": "f:core/field_date_test.go",
+   "to": "f:core/field_date.go",
+   "kind": "tests",
+   "label": "exercises field_date.go",
+   "evidence": "core/field_date_test.go:14"
+  },
+  {
+   "from": "f:core/field_editor_test.go",
+   "to": "f:core/field_editor.go",
+   "kind": "tests",
+   "label": "exercises field_editor.go",
+   "evidence": "core/field_editor_test.go:13"
+  },
+  {
+   "from": "f:core/field_email_test.go",
+   "to": "f:core/field_email.go",
+   "kind": "tests",
+   "label": "exercises field_email.go",
+   "evidence": "core/field_email_test.go:12"
+  },
+  {
+   "from": "f:core/field_file_test.go",
+   "to": "f:core/field_file.go",
+   "kind": "tests",
+   "label": "exercises field_file.go",
+   "evidence": "core/field_file_test.go:20"
+  },
+  {
+   "from": "f:core/field_geo_point_test.go",
+   "to": "f:core/field_geo_point.go",
+   "kind": "tests",
+   "label": "exercises field_geo_point.go",
+   "evidence": "core/field_geo_point_test.go:14"
+  },
+  {
+   "from": "f:core/field_json_test.go",
+   "to": "f:core/field_json.go",
+   "kind": "tests",
+   "label": "exercises field_json.go",
+   "evidence": "core/field_json_test.go:14"
+  },
+  {
+   "from": "f:core/field_number_test.go",
+   "to": "f:core/field_number.go",
+   "kind": "tests",
+   "label": "exercises field_number.go",
+   "evidence": "core/field_number_test.go:13"
+  },
+  {
+   "from": "f:core/field_password_test.go",
+   "to": "f:core/field_password.go",
+   "kind": "tests",
+   "label": "exercises field_password.go",
+   "evidence": "core/field_password_test.go:16"
+  },
+  {
+   "from": "f:core/field_relation_test.go",
+   "to": "f:core/field_relation.go",
+   "kind": "tests",
+   "label": "exercises field_relation.go",
+   "evidence": "core/field_relation_test.go:14"
+  },
+  {
+   "from": "f:core/field_select_test.go",
+   "to": "f:core/field_select.go",
+   "kind": "tests",
+   "label": "exercises field_select.go",
+   "evidence": "core/field_select_test.go:14"
+  },
+  {
+   "from": "f:core/field_text_test.go",
+   "to": "f:core/field_text.go",
+   "kind": "tests",
+   "label": "exercises field_text.go",
+   "evidence": "core/field_text_test.go:13"
+  },
+  {
+   "from": "f:core/field_url_test.go",
+   "to": "f:core/field_url.go",
+   "kind": "tests",
+   "label": "exercises field_url.go",
+   "evidence": "core/field_url_test.go:12"
+  },
+  {
+   "from": "f:core/field_test.go",
+   "to": "f:core/field.go",
+   "kind": "tests",
+   "label": "exercises field.go",
+   "evidence": "core/field_test.go:15"
+  },
+  {
+   "from": "f:core/fields_list_test.go",
+   "to": "f:core/fields_list.go",
+   "kind": "tests",
+   "label": "exercises fields_list.go",
+   "evidence": "core/fields_list_test.go:14"
+  },
+  {
+   "from": "f:core/validators/db_test.go",
+   "to": "f:core/validators/db.go",
+   "kind": "tests",
+   "label": "exercises db.go",
+   "evidence": "core/validators/db_test.go:13"
+  },
+  {
+   "from": "f:core/validators/equal_test.go",
+   "to": "f:core/validators/equal.go",
+   "kind": "tests",
+   "label": "exercises equal.go",
+   "evidence": "core/validators/equal_test.go:10"
+  },
+  {
+   "from": "f:core/validators/file_test.go",
+   "to": "f:core/validators/file.go",
+   "kind": "tests",
+   "label": "exercises file.go",
+   "evidence": "core/validators/file_test.go:12"
+  },
+  {
+   "from": "f:core/validators/string_test.go",
+   "to": "f:core/validators/string.go",
+   "kind": "tests",
+   "label": "exercises string.go",
+   "evidence": "core/validators/string_test.go:10"
+  },
+  {
+   "from": "f:core/validators/validators_test.go",
+   "to": "f:core/validators/validators.go",
+   "kind": "tests",
+   "label": "exercises validators.go",
+   "evidence": "core/validators/validators_test.go:12"
+  },
+  {
+   "from": "f:core/field_text.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_text.go:19"
+  },
+  {
+   "from": "f:core/field_number.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_number.go:13"
+  },
+  {
+   "from": "f:core/field_bool.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_bool.go:12"
+  },
+  {
+   "from": "f:core/field_email.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_email.go:15"
+  },
+  {
+   "from": "f:core/field_url.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_url.go:15"
+  },
+  {
+   "from": "f:core/field_editor.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_editor.go:12"
+  },
+  {
+   "from": "f:core/field_date.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_date.go:12"
+  },
+  {
+   "from": "f:core/field_autodate.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_autodate.go:12"
+  },
+  {
+   "from": "f:core/field_select.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_select.go:14"
+  },
+  {
+   "from": "f:core/field_json.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_json.go:18"
+  },
+  {
+   "from": "f:core/field_file.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_file.go:21"
+  },
+  {
+   "from": "f:core/field_relation.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_relation.go:14"
+  },
+  {
+   "from": "f:core/field_password.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_password.go:17"
+  },
+  {
+   "from": "f:core/field_geo_point.go",
+   "to": "f:core/field.go#Fields",
+   "kind": "writes",
+   "label": "registers its type factory in init",
+   "evidence": "core/field_geo_point.go:12"
+  },
+  {
+   "from": "f:core/fields_list.go#fieldWithType.UnmarshalJSON",
+   "to": "f:core/field.go#Fields",
+   "kind": "reads",
+   "label": "looks up the factory by field type",
+   "evidence": "core/fields_list.go:300"
+  },
+  {
+   "from": "f:core/fields_list.go#NewFieldsList",
+   "to": "f:core/fields_list.go#FieldsList.add",
+   "kind": "calls",
+   "label": "adds each field",
+   "evidence": "core/fields_list.go:16"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.Add",
+   "to": "f:core/fields_list.go#FieldsList.add",
+   "kind": "calls",
+   "label": "adds each field",
+   "evidence": "core/fields_list.go:120"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.AddAt",
+   "to": "f:core/fields_list.go#FieldsList.add",
+   "kind": "calls",
+   "label": "inserts at the position",
+   "evidence": "core/fields_list.go:134"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.AddMarshaledJSON",
+   "to": "f:core/fields_list.go#marshaledJSONtoFieldsList",
+   "kind": "calls",
+   "label": "parses the JSON",
+   "evidence": "core/fields_list.go:155"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.AddMarshaledJSON",
+   "to": "f:core/fields_list.go#FieldsList.Add",
+   "kind": "calls",
+   "label": "adds the parsed fields",
+   "evidence": "core/fields_list.go:160"
+  },
+  {
+   "from": "f:core/fields_list.go#marshaledJSONtoFieldsList",
+   "to": "f:core/fields_list.go#FieldsList.UnmarshalJSON",
+   "kind": "calls",
+   "label": "decodes the array",
+   "evidence": "core/fields_list.go:191"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.UnmarshalJSON",
+   "to": "f:core/fields_list.go#fieldWithType.UnmarshalJSON",
+   "kind": "calls",
+   "label": "decodes each typed field",
+   "evidence": "core/fields_list.go:321"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.UnmarshalJSON",
+   "to": "f:core/fields_list.go#FieldsList.add",
+   "kind": "calls",
+   "label": "adds each decoded field",
+   "evidence": "core/fields_list.go:328"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.Scan",
+   "to": "f:core/fields_list.go#FieldsList.UnmarshalJSON",
+   "kind": "calls",
+   "label": "decodes the column text",
+   "evidence": "core/fields_list.go:387"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.Value",
+   "to": "f:core/fields_list.go#FieldsList.MarshalJSON",
+   "kind": "calls",
+   "label": "encodes the list as JSON",
+   "evidence": "core/fields_list.go:363"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.Clone",
+   "to": "f:core/fields_list.go#FieldsList.UnmarshalJSON",
+   "kind": "calls",
+   "label": "copies through JSON",
+   "evidence": "core/fields_list.go:33"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.add",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "reads and sets id, name and type",
+   "evidence": "core/fields_list.go:221"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.GetById",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "compares GetId",
+   "evidence": "core/fields_list.go:66"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.GetByName",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "compares GetName",
+   "evidence": "core/fields_list.go:76"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.RemoveById",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "compares GetId",
+   "evidence": "core/fields_list.go:89"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.FieldNames",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "reads GetName",
+   "evidence": "core/fields_list.go:45"
+  },
+  {
+   "from": "f:core/fields_list.go#FieldsList.MarshalJSON",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "adds the Type to each object",
+   "evidence": "core/fields_list.go:353"
+  },
+  {
+   "from": "f:core/field_text.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_text.go:285"
+  },
+  {
+   "from": "f:core/field_number.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_number.go:190"
+  },
+  {
+   "from": "f:core/field_bool.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_bool.go:125"
+  },
+  {
+   "from": "f:core/field_email.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_email.go:160"
+  },
+  {
+   "from": "f:core/field_url.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_url.go:162"
+  },
+  {
+   "from": "f:core/field_editor.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_editor.go:153"
+  },
+  {
+   "from": "f:core/field_date.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_date.go:153"
+  },
+  {
+   "from": "f:core/field_select.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_select.go:221"
+  },
+  {
+   "from": "f:core/field_json.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_json.go:200"
+  },
+  {
+   "from": "f:core/field_geo_point.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_geo_point.go:149"
+  },
+  {
+   "from": "f:core/field_file.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_file.go:229"
+  },
+  {
+   "from": "f:core/field_relation.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_relation.go:243"
+  },
+  {
+   "from": "f:core/field_password.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_password.go:217"
+  },
+  {
+   "from": "f:core/field_autodate.go",
+   "to": "f:core/field.go#DefaultFieldNameValidationRule",
+   "kind": "calls",
+   "label": "checks name, id and help in ValidateSettings",
+   "evidence": "core/field_autodate.go:139"
+  },
+  {
+   "from": "f:core/field.go#DefaultFieldNameValidationRule",
+   "to": "f:core/field.go#checkForVia",
+   "kind": "calls",
+   "label": "rejects _via_ in names",
+   "evidence": "core/field.go:246"
+  },
+  {
+   "from": "f:core/field_text.go#TextField.ValidateValue",
+   "to": "f:core/field_text.go#TextField.ValidatePlainValue",
+   "kind": "calls",
+   "label": "runs the string rules",
+   "evidence": "core/field_text.go:219"
+  },
+  {
+   "from": "f:core/field_text.go#TextField.checkAutogeneratePattern",
+   "to": "f:core/field_text.go#TextField.ValidatePlainValue",
+   "kind": "calls",
+   "label": "tests generated samples",
+   "evidence": "core/field_text.go:337"
+  },
+  {
+   "from": "f:core/field_text.go#TextField.ValidateValue",
+   "to": "x:sqlite",
+   "kind": "reads",
+   "label": "looks for a duplicate id ignoring case",
+   "evidence": "core/field_text.go:206"
+  },
+  {
+   "from": "f:core/field_text.go#TextField.Intercept",
+   "to": "f:tools/security/random_by_regex.go",
+   "kind": "calls",
+   "label": "generates the autogenerated value",
+   "evidence": "core/field_text.go:360"
+  },
+  {
+   "from": "f:core/field_text.go#TextField.FindSetter",
+   "to": "f:tools/security/random_by_regex.go",
+   "kind": "calls",
+   "label": "appends a generated suffix",
+   "evidence": "core/field_text.go:388"
+  },
+  {
+   "from": "f:core/field_text.go#TextField",
+   "to": "f:core/validators/string.go",
+   "kind": "calls",
+   "label": "checks patterns are valid regular expressions",
+   "evidence": "core/field_text.go:294"
+  },
+  {
+   "from": "f:core/field_text.go#TextField",
+   "to": "f:core/field_text.go#TextField.checkAutogeneratePattern",
+   "kind": "calls",
+   "label": "checks the autogenerate pattern",
+   "evidence": "core/field_text.go:297"
+  },
+  {
+   "from": "f:core/field_number.go",
+   "to": "f:core/field.go#SetterFinder",
+   "kind": "calls",
+   "label": "supplies set, add and subtract setters",
+   "evidence": "core/field_number.go:212"
+  },
+  {
+   "from": "f:core/field_editor.go#EditorField.ValidateValue",
+   "to": "f:core/field_editor.go#EditorField.CalculateMaxBodySize",
+   "kind": "calls",
+   "label": "compares length with the limit",
+   "evidence": "core/field_editor.go:138"
+  },
+  {
+   "from": "f:core/field_json.go#JSONField.ValidateValue",
+   "to": "f:core/field_json.go#JSONField.CalculateMaxBodySize",
+   "kind": "calls",
+   "label": "compares size with the limit",
+   "evidence": "core/field_json.go:163"
+  },
+  {
+   "from": "f:core/field_json.go#JSONField.PrepareValue",
+   "to": "f:tools/types/json_raw.go",
+   "kind": "calls",
+   "label": "parses into JSONRaw",
+   "evidence": "core/field_json.go:149"
+  },
+  {
+   "from": "f:core/field_geo_point.go#GeoPointField.PrepareValue",
+   "to": "f:tools/types/geo_point.go",
+   "kind": "calls",
+   "label": "scans the input into a GeoPoint",
+   "evidence": "core/field_geo_point.go:116"
+  },
+  {
+   "from": "f:core/field_date.go",
+   "to": "f:tools/types/datetime.go",
+   "kind": "calls",
+   "label": "parses values into DateTime",
+   "evidence": "core/field_date.go:117"
+  },
+  {
+   "from": "f:core/field_date.go#DateField.ValidateValue",
+   "to": "f:core/field_date.go#DateField.checkRange",
+   "kind": "calls",
+   "label": "settings reuse the range rule",
+   "evidence": "core/field_date.go:156"
+  },
+  {
+   "from": "f:core/field_autodate.go#AutodateField.Intercept",
+   "to": "f:core/field_autodate.go#AutodateField.getLastKnownValue",
+   "kind": "calls",
+   "label": "reads the last known value",
+   "evidence": "core/field_autodate.go:175"
+  },
+  {
+   "from": "f:core/field_autodate.go#AutodateField.Intercept",
+   "to": "f:tools/types/datetime.go",
+   "kind": "calls",
+   "label": "takes the current time",
+   "evidence": "core/field_autodate.go:176"
+  },
+  {
+   "from": "f:core/field_autodate.go#AutodateField.ValidateSettings",
+   "to": "f:core/validators/equal.go",
+   "kind": "calls",
+   "label": "locks flags of system fields",
+   "evidence": "core/field_autodate.go:142"
+  },
+  {
+   "from": "f:core/field_select.go#SelectField.DriverValue",
+   "to": "f:core/field_select.go#SelectField.normalizeValue",
+   "kind": "calls",
+   "label": "shares the single or multiple rule",
+   "evidence": "core/field_select.go:170"
+  },
+  {
+   "from": "f:core/field_select.go",
+   "to": "f:tools/list/list.go",
+   "kind": "calls",
+   "label": "uses unique string and subtract helpers",
+   "evidence": "core/field_select.go:157"
+  },
+  {
+   "from": "f:core/field_password.go#PasswordField.setValue",
+   "to": "f:core/field_password.go#PasswordFieldValue",
+   "kind": "writes",
+   "label": "stores plain text and hash on the record",
+   "evidence": "core/field_password.go:306"
+  },
+  {
+   "from": "f:core/field_password.go#PasswordField.DriverValue",
+   "to": "f:core/field_password.go#PasswordField.getPasswordValue",
+   "kind": "calls",
+   "label": "reads the stored hash",
+   "evidence": "core/field_password.go:152"
+  },
+  {
+   "from": "f:core/field_password.go#PasswordField.FindGetter",
+   "to": "f:core/field_password.go#PasswordField.getPasswordValue",
+   "kind": "calls",
+   "label": "reads plain text or hash",
+   "evidence": "core/field_password.go:265"
+  },
+  {
+   "from": "f:core/field_password.go#PasswordField.Intercept",
+   "to": "f:core/field_password.go#PasswordField.getPasswordValue",
+   "kind": "calls",
+   "label": "clears the plain text",
+   "evidence": "core/field_password.go:253"
+  },
+  {
+   "from": "f:core/field_password.go#PasswordField.ValidateValue",
+   "to": "f:core/field_password.go#PasswordFieldValue",
+   "kind": "reads",
+   "label": "checks the hash and plain text",
+   "evidence": "core/field_password.go:165"
+  },
+  {
+   "from": "f:core/field_password.go#PasswordFieldValue.Validate",
+   "to": "f:core/field_password.go#PasswordFieldValue",
+   "kind": "reads",
+   "label": "compares the hash with a candidate",
+   "evidence": "core/field_password.go:318"
+  },
+  {
+   "from": "f:core/record_model_auth.go",
+   "to": "f:core/field_password.go#PasswordFieldValue.Validate",
+   "kind": "calls",
+   "label": "checks a sign-in password",
+   "evidence": "core/record_model_auth.go:79"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#FileField.processFilesToUpload",
+   "kind": "calls",
+   "label": "uploads new files first",
+   "evidence": "core/field_file.go:347"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#FileField.afterRecordExecuteFailure",
+   "kind": "calls",
+   "label": "removes uploads when the write fails",
+   "evidence": "core/field_file.go:354"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#FileField.rememberFilesToDelete",
+   "kind": "calls",
+   "label": "marks replaced files for deletion",
+   "evidence": "core/field_file.go:357"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#FileField.afterRecordExecuteSuccess",
+   "kind": "calls",
+   "label": "swaps file objects for names",
+   "evidence": "core/field_file.go:359"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#FileField.processFilesToDelete",
+   "kind": "calls",
+   "label": "deletes marked files after the save",
+   "evidence": "core/field_file.go:395"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#FileField.deleteNewlyUploadedFiles",
+   "kind": "calls",
+   "label": "cleans uploads after a commit failure",
+   "evidence": "core/field_file.go:368"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#FileField.deleteEmptyRecordDir",
+   "kind": "calls",
+   "label": "removes an empty folder of a failed new record",
+   "evidence": "core/field_file.go:385"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#FileField.getLatestOldValue",
+   "kind": "calls",
+   "label": "reads the saved value first",
+   "evidence": "core/field_file.go:345"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.getLatestOldValue",
+   "to": "f:core/record_query.go",
+   "kind": "reads",
+   "label": "loads the saved record",
+   "evidence": "core/field_file.go:407"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.processFilesToUpload",
+   "to": "f:core/field_file.go#FileField.deleteFilesByNamesList",
+   "kind": "calls",
+   "label": "removes uploads after a failed upload",
+   "evidence": "core/field_file.go:544"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.afterRecordExecuteFailure",
+   "to": "f:core/field_file.go#FileField.deleteFilesByNamesList",
+   "kind": "calls",
+   "label": "deletes the new files",
+   "evidence": "core/field_file.go:441"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.processFilesToDelete",
+   "to": "f:core/field_file.go#FileField.deleteFilesByNamesList",
+   "kind": "calls",
+   "label": "deletes the dropped files",
+   "evidence": "core/field_file.go:491"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.processFilesToDelete",
+   "to": "f:core/field_file.go#FileField.excludeFiles",
+   "kind": "calls",
+   "label": "keeps files still in the value",
+   "evidence": "core/field_file.go:484"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.rememberFilesToDelete",
+   "to": "f:core/field_file.go#FileField.excludeFiles",
+   "kind": "calls",
+   "label": "finds the names dropped by this save",
+   "evidence": "core/field_file.go:501"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.deleteNewlyUploadedFiles",
+   "to": "f:core/field_file.go#FileField.deleteFilesByNamesList",
+   "kind": "calls",
+   "label": "deletes the uploaded files",
+   "evidence": "core/field_file.go:565"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.afterRecordExecuteFailure",
+   "to": "f:core/field_file.go#FileField.toSliceValue",
+   "kind": "calls",
+   "label": "lists the uploaded files",
+   "evidence": "core/field_file.go:433"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.ValidateValue",
+   "to": "f:core/field_file.go#FileField.toSliceValue",
+   "kind": "calls",
+   "label": "normalizes the submitted value",
+   "evidence": "core/field_file.go:242"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.ValidateValue",
+   "to": "f:core/field_file.go#FileField.getLatestOldValue",
+   "kind": "calls",
+   "label": "finds names that are not already saved",
+   "evidence": "core/field_file.go:253"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.ValidateValue",
+   "to": "f:core/field_file.go#FileField.excludeFiles",
+   "kind": "calls",
+   "label": "spots new plain names",
+   "evidence": "core/field_file.go:255"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.ValidateValue",
+   "to": "f:core/validators/file.go#UploadedFileSize",
+   "kind": "calls",
+   "label": "checks each upload size",
+   "evidence": "core/field_file.go:292"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.ValidateValue",
+   "to": "f:core/validators/file.go#UploadedFileMimeType",
+   "kind": "calls",
+   "label": "checks each upload type",
+   "evidence": "core/field_file.go:299"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.normalizeValue",
+   "to": "f:core/field_file.go#FileField.toSliceValue",
+   "kind": "calls",
+   "label": "normalizes the list",
+   "evidence": "core/field_file.go:715"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.FindSetter",
+   "to": "f:core/field_file.go#FileField.normalizeValue",
+   "kind": "calls",
+   "label": "set, append and subtract go through it",
+   "evidence": "core/field_file.go:678"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.DriverValue",
+   "to": "f:core/field_file.go#FileField.toSliceValue",
+   "kind": "calls",
+   "label": "reads file names to store",
+   "evidence": "core/field_file.go:208"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.FindGetter",
+   "to": "f:core/field_file.go#FileField.toSliceValue",
+   "kind": "calls",
+   "label": "lists unsaved files",
+   "evidence": "core/field_file.go:646"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.processFilesToUpload",
+   "to": "f:tools/filesystem/filesystem.go",
+   "kind": "writes",
+   "label": "uploads each file under the record folder",
+   "evidence": "core/field_file.go:534"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.deleteFilesByNamesList",
+   "to": "f:tools/filesystem/filesystem.go",
+   "kind": "writes",
+   "label": "deletes files and thumbnail folders",
+   "evidence": "core/field_file.go:603"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.deleteEmptyRecordDir",
+   "to": "f:tools/filesystem/filesystem.go",
+   "kind": "writes",
+   "label": "deletes the empty record folder",
+   "evidence": "core/field_file.go:468"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.processFilesToUpload",
+   "to": "f:core/base.go",
+   "kind": "calls",
+   "label": "opens the app filesystem",
+   "evidence": "core/field_file.go:522"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.processFilesToUpload",
+   "to": "x:local-disk",
+   "kind": "writes",
+   "label": "stores uploads on disk by default",
+   "evidence": "core/field_file.go:534"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.processFilesToUpload",
+   "to": "x:s3",
+   "kind": "writes",
+   "label": "stores uploads in S3 when configured",
+   "evidence": "core/field_file.go:534"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.deleteFilesByNamesList",
+   "to": "x:local-disk",
+   "kind": "writes",
+   "label": "removes files from disk",
+   "evidence": "core/field_file.go:603"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.deleteFilesByNamesList",
+   "to": "x:s3",
+   "kind": "writes",
+   "label": "removes objects from S3",
+   "evidence": "core/field_file.go:603"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.ValidateSettings",
+   "to": "f:tools/filesystem/filesystem.go",
+   "kind": "reads",
+   "label": "uses ThumbSizeRegex for thumb formats",
+   "evidence": "core/field_file.go:235"
+  },
+  {
+   "from": "f:core/base.go",
+   "to": "f:core/field_file.go",
+   "kind": "calls",
+   "label": "deletes the whole record folder after a record delete",
+   "evidence": "core/base.go:1399"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.CalculateMaxBodySize",
+   "to": "f:core/field.go#MaxBodySizeCalculator",
+   "kind": "calls",
+   "label": "reports the largest upload body",
+   "evidence": "core/field_file.go:326"
+  },
+  {
+   "from": "f:core/field_editor.go",
+   "to": "f:core/field.go#MaxBodySizeCalculator",
+   "kind": "calls",
+   "label": "reports its size allowance",
+   "evidence": "core/field_editor.go:161"
+  },
+  {
+   "from": "f:core/field_json.go#JSONField.CalculateMaxBodySize",
+   "to": "f:core/field.go#MaxBodySizeCalculator",
+   "kind": "calls",
+   "label": "reports its size allowance",
+   "evidence": "core/field_json.go:208"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.ValidateValue",
+   "to": "x:sqlite",
+   "kind": "reads",
+   "label": "counts the related rows by id",
+   "evidence": "core/field_relation.go:226"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.ValidateValue",
+   "to": "f:core/collection_query.go",
+   "kind": "reads",
+   "label": "loads the related collection from the cache",
+   "evidence": "core/field_relation.go:220"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.ValidateSettings",
+   "to": "f:core/field_relation.go#RelationField.checkCollectionId",
+   "kind": "calls",
+   "label": "validates the related collection",
+   "evidence": "core/field_relation.go:245"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.checkCollectionId",
+   "to": "f:core/collection_query.go",
+   "kind": "reads",
+   "label": "loads the saved and related collections",
+   "evidence": "core/field_relation.go:262"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.FindSetter",
+   "to": "f:core/field_relation.go#RelationField.appendValue",
+   "kind": "calls",
+   "label": "name+ appends ids",
+   "evidence": "core/field_relation.go:312"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.FindSetter",
+   "to": "f:core/field_relation.go#RelationField.subtractValue",
+   "kind": "calls",
+   "label": "name- removes ids",
+   "evidence": "core/field_relation.go:314"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.appendValue",
+   "to": "f:core/field_relation.go#RelationField.normalizeValue",
+   "kind": "calls",
+   "label": "stores the merged ids",
+   "evidence": "core/field_relation.go:332"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.subtractValue",
+   "to": "f:core/field_relation.go#RelationField.normalizeValue",
+   "kind": "calls",
+   "label": "stores the remaining ids",
+   "evidence": "core/field_relation.go:354"
+  },
+  {
+   "from": "f:core/field_relation.go#RelationField.DriverValue",
+   "to": "f:core/field_relation.go#RelationField.normalizeValue",
+   "kind": "calls",
+   "label": "follows the same single or multiple rule",
+   "evidence": "core/field_relation.go:186"
+  },
+  {
+   "from": "f:core/record_model.go",
+   "to": "f:core/field_relation.go#RelationField",
+   "kind": "reads",
+   "label": "reads CascadeDelete when a referenced record is deleted",
+   "evidence": "core/record_model.go:1625"
+  },
+  {
+   "from": "f:core/record_query_expand.go",
+   "to": "f:core/field_relation.go#RelationField",
+   "kind": "reads",
+   "label": "follows relation fields to expand records",
+   "evidence": "core/record_query_expand.go:152"
+  },
+  {
+   "from": "f:core/validators/file.go#UploadedFileSize",
+   "to": "f:tools/filesystem/filesystem.go",
+   "kind": "reads",
+   "label": "reads the size of the uploaded file",
+   "evidence": "core/validators/file.go:20"
+  },
+  {
+   "from": "f:core/validators/file.go#UploadedFileMimeType",
+   "to": "f:tools/filesystem/filesystem.go",
+   "kind": "reads",
+   "label": "opens the file reader to detect its type",
+   "evidence": "core/validators/file.go:70"
+  },
+  {
+   "from": "f:core/validators/equal.go#Equal",
+   "to": "f:core/validators/equal.go#compareValues",
+   "kind": "calls",
+   "label": "compares the two values",
+   "evidence": "core/validators/equal.go:24"
+  },
+  {
+   "from": "f:core/validators/db.go#UniqueId",
+   "to": "x:sqlite",
+   "kind": "reads",
+   "label": "looks up the id in the table",
+   "evidence": "core/validators/db.go:26"
+  },
+  {
+   "from": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "to": "f:core/field.go#Field",
+   "kind": "documents",
+   "label": "shared by every field ValidateValue",
+   "evidence": "core/validators/validators.go:11"
+  },
+  {
+   "from": "f:core/field_text.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_text.go:182"
+  },
+  {
+   "from": "f:core/field_number.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_number.go:142"
+  },
+  {
+   "from": "f:core/field_bool.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_bool.go:112"
+  },
+  {
+   "from": "f:core/field_email.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_email.go:125"
+  },
+  {
+   "from": "f:core/field_url.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_url.go:125"
+  },
+  {
+   "from": "f:core/field_editor.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_editor.go:129"
+  },
+  {
+   "from": "f:core/field_date.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_date.go:125"
+  },
+  {
+   "from": "f:core/field_json.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_json.go:160"
+  },
+  {
+   "from": "f:core/field_geo_point.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_geo_point.go:124"
+  },
+  {
+   "from": "f:core/field_password.go",
+   "to": "f:core/validators/validators.go#ErrUnsupportedValueType",
+   "kind": "reads",
+   "label": "returns it for a wrong value type",
+   "evidence": "core/field_password.go:167"
+  },
+  {
+   "from": "f:core/record_model.go",
+   "to": "f:core/field.go#RecordInterceptor",
+   "kind": "calls",
+   "label": "wraps each record action with field interceptors",
+   "evidence": "core/record_model.go:1416"
+  },
+  {
+   "from": "f:core/record_model.go",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "validates each field value on save",
+   "evidence": "core/record_model.go:1431"
+  },
+  {
+   "from": "f:core/record_model.go",
+   "to": "f:core/field.go#DriverValuer",
+   "kind": "calls",
+   "label": "exports column values in dbExport",
+   "evidence": "core/record_model.go:1142"
+  },
+  {
+   "from": "f:core/record_model.go",
+   "to": "f:core/field.go#SetterFinder",
+   "kind": "calls",
+   "label": "finds setters by key",
+   "evidence": "core/record_model.go:873"
+  },
+  {
+   "from": "f:core/record_model.go",
+   "to": "f:core/field.go#GetterFinder",
+   "kind": "calls",
+   "label": "finds getters by key",
+   "evidence": "core/record_model.go:932"
+  },
+  {
+   "from": "f:core/collection_validate.go",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "validates each field settings",
+   "evidence": "core/collection_validate.go:299"
+  },
+  {
+   "from": "f:core/collection_record_table_sync.go",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "reads ColumnType to create and alter columns",
+   "evidence": "core/collection_record_table_sync.go:38"
+  },
+  {
+   "from": "f:apis/middlewares_body_limit.go",
+   "to": "f:core/field.go#MaxBodySizeCalculator",
+   "kind": "calls",
+   "label": "adds field sizes to the body limit",
+   "evidence": "apis/middlewares_body_limit.go:59"
+  },
+  {
+   "from": "f:core/collection_model.go",
+   "to": "f:core/fields_list.go#NewFieldsList",
+   "kind": "calls",
+   "label": "normalizes fields before save",
+   "evidence": "core/collection_model.go:815"
+  },
+  {
+   "from": "f:core/collection_model.go",
+   "to": "f:core/fields_list.go#FieldsList.Add",
+   "kind": "calls",
+   "label": "adds the system auth fields",
+   "evidence": "core/collection_model.go:990"
+  },
+  {
+   "from": "f:core/collection_model.go",
+   "to": "f:core/fields_list.go#FieldsList.GetByName",
+   "kind": "calls",
+   "label": "finds system fields by name",
+   "evidence": "core/collection_model.go:958"
+  },
+  {
+   "from": "f:core/collection_query.go",
+   "to": "f:core/fields_list.go#FieldsList.Clone",
+   "kind": "calls",
+   "label": "copies fields to compare changes",
+   "evidence": "core/collection_query.go:308"
+  },
+  {
+   "from": "f:core/view.go",
+   "to": "f:core/fields_list.go#NewFieldsList",
+   "kind": "calls",
+   "label": "builds view fields from the query columns",
+   "evidence": "core/view.go:83"
+  },
+  {
+   "from": "f:core/collection_validate.go",
+   "to": "f:core/fields_list.go#FieldsList.GetById",
+   "kind": "calls",
+   "label": "matches old fields by id",
+   "evidence": "core/collection_validate.go:229"
+  },
+  {
+   "from": "f:core/collection_record_table_sync.go",
+   "to": "f:core/fields_list.go#FieldsList.GetById",
+   "kind": "calls",
+   "label": "pairs old and new fields",
+   "evidence": "core/collection_record_table_sync.go:82"
+  },
+  {
+   "from": "f:core/collection_model.go",
+   "to": "f:core/field_password.go#PasswordField",
+   "kind": "calls",
+   "label": "adds the system password field to auth collections",
+   "evidence": "core/collection_model.go:990"
+  },
+  {
+   "from": "f:core/collection_validate.go",
+   "to": "f:core/validators/db.go#UniqueId",
+   "kind": "calls",
+   "label": "checks a new collection id is unused",
+   "evidence": "core/collection_validate.go:90"
+  },
+  {
+   "from": "f:core/collection_validate.go",
+   "to": "f:core/validators/equal.go#Equal",
+   "kind": "calls",
+   "label": "keeps the id unchanged",
+   "evidence": "core/collection_validate.go:92"
+  },
+  {
+   "from": "f:core/collection_validate.go",
+   "to": "f:core/validators/validators.go#JoinValidationErrors",
+   "kind": "calls",
+   "label": "merges base and option errors",
+   "evidence": "core/collection_validate.go:163"
+  },
+  {
+   "from": "f:forms/record_upsert.go",
+   "to": "f:core/validators/db.go#NormalizeUniqueIndexError",
+   "kind": "calls",
+   "label": "reports unique index failures per field",
+   "evidence": "forms/record_upsert.go:240"
+  },
+  {
+   "from": "f:core/record_model.go",
+   "to": "f:core/validators/db.go#NormalizeUniqueIndexError",
+   "kind": "calls",
+   "label": "reports unique index failures per field",
+   "evidence": "core/record_model.go:1483"
+  },
+  {
+   "from": "f:forms/record_upsert.go",
+   "to": "f:core/validators/equal.go#Equal",
+   "kind": "calls",
+   "label": "checks password confirmation",
+   "evidence": "forms/record_upsert.go:181"
+  },
+  {
+   "from": "f:apis/record_auth_password_reset_confirm.go",
+   "to": "f:core/validators/equal.go#Equal",
+   "kind": "calls",
+   "label": "checks password confirmation",
+   "evidence": "apis/record_auth_password_reset_confirm.go:84"
+  },
+  {
+   "from": "f:core/settings_model.go",
+   "to": "f:core/validators/string.go#IPOrSubnet",
+   "kind": "calls",
+   "label": "checks superuser IP lists",
+   "evidence": "core/settings_model.go:287"
+  },
+  {
+   "from": "f:core/field_password.go#PasswordField",
+   "to": "f:core/validators/string.go",
+   "kind": "calls",
+   "label": "checks the pattern is a regular expression",
+   "evidence": "core/field_password.go:222"
+  },
+  {
+   "from": "f:forms/record_upsert.go",
+   "to": "f:core/field_password.go#PasswordFieldValue",
+   "kind": "reads",
+   "label": "clears plain text after the form save",
+   "evidence": "forms/record_upsert.go:307"
+  },
+  {
+   "from": "f:apis/record_crud.go",
+   "to": "f:core/field_password.go#PasswordFieldValue",
+   "kind": "reads",
+   "label": "reads the password value",
+   "evidence": "apis/record_crud.go:264"
+  },
+  {
+   "from": "f:core/field.go#Fields",
+   "to": "f:core/field.go#FieldFactoryFunc",
+   "kind": "calls",
+   "label": "holds factories of this type",
+   "evidence": "core/field.go:67"
+  },
+  {
+   "from": "f:core/field_select.go",
+   "to": "f:core/field.go#MultiValuer",
+   "kind": "calls",
+   "label": "reports single or multiple mode",
+   "evidence": "core/field_select.go:138"
+  },
+  {
+   "from": "f:core/field_relation.go",
+   "to": "f:core/field.go#MultiValuer",
+   "kind": "calls",
+   "label": "reports single or multiple mode",
+   "evidence": "core/field_relation.go:151"
+  },
+  {
+   "from": "f:core/field_file.go",
+   "to": "f:core/field.go#MultiValuer",
+   "kind": "calls",
+   "label": "reports single or multiple mode",
+   "evidence": "core/field_file.go:188"
+  },
+  {
+   "from": "f:core/field_text.go#TextField",
+   "to": "f:core/field.go#DefaultFieldIdValidationRule",
+   "kind": "calls",
+   "label": "checks the field id",
+   "evidence": "core/field_text.go:285"
+  },
+  {
+   "from": "f:core/field_text.go#TextField",
+   "to": "f:core/field.go#DefaultFieldHelpValidationRule",
+   "kind": "calls",
+   "label": "checks the help text",
+   "evidence": "core/field_text.go:290"
+  },
+  {
+   "from": "f:core/collection_model.go",
+   "to": "f:core/fields_list.go#FieldsList",
+   "kind": "reads",
+   "label": "keeps its fields in a FieldsList",
+   "evidence": "core/collection_model.go:371"
+  },
+  {
+   "from": "f:core/field_number.go#NumberField.ValidateValue",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "implements ValidateValue",
+   "evidence": "core/field_number.go:139"
+  },
+  {
+   "from": "f:core/field_number.go#NumberField.FindSetter",
+   "to": "f:core/field.go#SetterFinder",
+   "kind": "calls",
+   "label": "implements FindSetter",
+   "evidence": "core/field_number.go:212"
+  },
+  {
+   "from": "f:core/field_email.go#EmailField.ValidateValue",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "implements ValidateValue",
+   "evidence": "core/field_email.go:122"
+  },
+  {
+   "from": "f:core/field_url.go#URLField.ValidateValue",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "implements ValidateValue",
+   "evidence": "core/field_url.go:122"
+  },
+  {
+   "from": "f:core/field_bool.go#BoolField.ValidateValue",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "implements ValidateValue",
+   "evidence": "core/field_bool.go:109"
+  },
+  {
+   "from": "f:core/field_select.go#SelectField.ValidateValue",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "implements ValidateValue",
+   "evidence": "core/field_select.go:185"
+  },
+  {
+   "from": "f:core/field_geo_point.go#GeoPointField.ValidateValue",
+   "to": "f:core/field.go#Field",
+   "kind": "calls",
+   "label": "implements ValidateValue",
+   "evidence": "core/field_geo_point.go:121"
+  },
+  {
+   "from": "f:core/field_file.go#FileField",
+   "to": "f:core/field.go#RecordInterceptor",
+   "kind": "calls",
+   "label": "implements Intercept for uploads",
+   "evidence": "core/field_file.go:336"
+  },
+  {
+   "from": "f:core/field_file.go#FileField.Intercept",
+   "to": "f:core/field_file.go#newContextIfInvalid",
+   "kind": "calls",
+   "label": "keeps cleanup running after cancel",
+   "evidence": "core/field_file.go:354"
+  },
+  {
+   "from": "f:core/field_text.go#TextField",
+   "to": "f:core/validators/string.go#IsRegex",
+   "kind": "calls",
+   "label": "validates Pattern",
+   "evidence": "core/field_text.go:294"
+  }
+ ],
+ "flows": [
+  {
+   "id": "flow.fields.save-file-record",
+   "name": "A record with a file field is saved",
+   "summary": "The value is validated, the file uploaded, the column written and replaced files removed.",
+   "steps": [
+    {
+     "node": "f:core/record_model.go",
+     "text": "Saving a record fires the validate hook; Record.callFieldInterceptors wraps the action with every field that implements RecordInterceptor."
+    },
+    {
+     "node": "f:core/field_file.go#FileField.ValidateValue",
+     "text": "The file field checks Required, rejects plain new names that are not already saved, limits the count to MaxSelect and checks each upload name, size and MIME type."
+    },
+    {
+     "node": "f:core/validators/file.go#UploadedFileSize",
+     "text": "Each upload is compared with the maximum size, 5 MiB when the field leaves it at zero."
+    },
+    {
+     "node": "f:core/field_file.go#FileField.Intercept",
+     "text": "At the create or update execute step the interceptor reads the old saved value, then uploads before it lets the write run."
+    },
+    {
+     "node": "f:core/field_file.go#FileField.processFilesToUpload",
+     "text": "Each new file goes to the record folder in the filesystem (local disk or S3). The first failure stops the loop and removes what was uploaded."
+    },
+    {
+     "node": "f:core/field_file.go#FileField.DriverValue",
+     "text": "The record export writes only the file names to the column: a JSON array in multiple mode, otherwise the last name."
+    },
+    {
+     "node": "f:core/field_file.go#FileField.afterRecordExecuteSuccess",
+     "text": "After a successful write the file objects in the record value are replaced by their names."
+    },
+    {
+     "node": "f:core/field_file.go#FileField.rememberFilesToDelete",
+     "text": "Names present before and missing now are stored for deletion."
+    },
+    {
+     "node": "f:core/field_file.go#FileField.processFilesToDelete",
+     "text": "After the create or update finishes, the dropped files and their thumbnails are deleted; failures stay marked."
+    },
+    {
+     "node": "f:core/field_file.go#FileField.afterRecordExecuteFailure",
+     "text": "If the database write fails instead, the files just uploaded are deleted again."
+    }
+   ]
+  },
+  {
+   "id": "flow.fields.load-fields",
+   "name": "A collection fields are loaded and checked",
+   "summary": "Stored JSON becomes typed fields, then each is validated and turned into a column.",
+   "steps": [
+    {
+     "node": "f:core/fields_list.go#FieldsList.Scan",
+     "text": "The fields column of the collections table is read as text and passed to UnmarshalJSON; an empty column becomes an empty list."
+    },
+    {
+     "node": "f:core/fields_list.go#fieldWithType.UnmarshalJSON",
+     "text": "Each object has its type read first, then the matching blank field is created from the Fields registry and filled."
+    },
+    {
+     "node": "f:core/field.go#Fields",
+     "text": "Every field file registered its factory in init, so the list can build any of the 14 built-in types."
+    },
+    {
+     "node": "f:core/fields_list.go#FieldsList.add",
+     "text": "Each field is added; ids missing from old data are generated from the type and a checksum of the name."
+    },
+    {
+     "node": "f:core/field.go#DefaultFieldNameValidationRule",
+     "text": "On collection save, each field ValidateSettings applies the shared name, id and help rules plus its own option rules."
+    },
+    {
+     "node": "f:core/field.go#Field",
+     "text": "ColumnType of each field gives the SQLite column definition used when the record table is created or altered."
+    }
+   ]
+  },
+  {
+   "id": "flow.fields.relation-value",
+   "name": "A relation value is set, checked and cascaded",
+   "summary": "Ids are normalized, checked against the related table, stored as text or JSON, and may cascade on delete.",
+   "steps": [
+    {
+     "node": "f:core/field_relation.go#RelationField.FindSetter",
+     "text": "Setting categories+, +categories or categories- merges or removes ids from the current ones."
+    },
+    {
+     "node": "f:core/field_relation.go#RelationField.normalizeValue",
+     "text": "The result keeps unique ids; single mode keeps only the last."
+    },
+    {
+     "node": "f:core/field_relation.go#RelationField.ValidateValue",
+     "text": "Required, MinSelect and MaxSelect are checked, then one count query on the related table must find all ids."
+    },
+    {
+     "node": "f:core/field_relation.go#RelationField.checkCollectionId",
+     "text": "When the collection is saved, the related collection must exist, may not change after creation, and non-view collections cannot relate to views."
+    },
+    {
+     "node": "f:core/field_relation.go#RelationField.DriverValue",
+     "text": "The column receives the single id or a JSON array of ids."
+    },
+    {
+     "node": "f:core/record_model.go",
+     "text": "When a referenced record is deleted, deleteRefRecords removes its id from the relation values and deletes the referencing record when CascadeDelete is set and none remain."
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,166 @@
+{
+ "nodes": [
+  {
+   "id": "app:pocketbase",
+   "parent": null,
+   "name": "PocketBase",
+   "kind": "app",
+   "repo": "pocketbase/pocketbase",
+   "summary": "An open-source backend in one Go executable: an embedded SQLite database whose collections become a REST-ish API with realtime subscriptions, built-in users, auth and file storage, and a superuser dashboard. It runs as a standalone server or as a Go framework you extend with Go or JavaScript hooks."
+  },
+  {
+   "id": "pb.app",
+   "parent": "app:pocketbase",
+   "name": "App, hooks and commands",
+   "kind": "group",
+   "summary": "The App interface and its base implementation that every other part goes through: bootstrapping, the data folder, the hook events fired around every model and request, settings, logs, cron jobs, backups and system emails, plus the executable's entry point and its serve and superuser commands."
+  },
+  {
+   "id": "pb.data",
+   "parent": "app:pocketbase",
+   "name": "Collections, records and fields",
+   "kind": "group",
+   "summary": "The data model: collections (base, auth and view) with their field types, rules and indexes, the records stored in them, the tables kept in step with each collection, the database access and transactions on the two SQLite databases, and the system migrations."
+  },
+  {
+   "id": "pb.auth",
+   "parent": "app:pocketbase",
+   "name": "Auth",
+   "kind": "group",
+   "summary": "Signing records in: tokens, passwords, OTP and MFA, auth origins and linked external accounts, the 30-odd OAuth2 providers, and the security helpers (JWT, encryption, random strings) they rely on."
+  },
+  {
+   "id": "pb.api",
+   "parent": "app:pocketbase",
+   "name": "Web API",
+   "kind": "group",
+   "summary": "The HTTP layer under /api: the record CRUD and auth endpoints, collections, settings, logs, backups, crons, files, batch requests, the raw SQL endpoint and realtime over server-sent events, with the middlewares every request passes (rate limits, body limits, CORS, gzip, auth loading, activity logs)."
+  },
+  {
+   "id": "pb.toolkit",
+   "parent": "app:pocketbase",
+   "name": "Toolkit",
+   "kind": "group",
+   "summary": "The general packages under tools/ that the rest is built on: the router and its event chain, the hook system, the filter and sort search language that becomes SQL, value types, the subscriptions broker, cron scheduling, stores and small helpers."
+  },
+  {
+   "id": "pb.files",
+   "parent": "app:pocketbase",
+   "name": "Files and mail",
+   "kind": "group",
+   "summary": "File storage on local disk or any S3-compatible service (with thumbnails and its own minimal S3 client), and sending email over SMTP or sendmail, with the templates for system emails."
+  },
+  {
+   "id": "pb.plugins",
+   "parent": "app:pocketbase",
+   "name": "Plugins",
+   "kind": "group",
+   "summary": "Optional plugins the prebuilt executable enables: the JavaScript VM that runs pb_hooks and JS migrations, the migrate command with automigrations, and self-update from releases."
+  },
+  {
+   "id": "pb.ui",
+   "parent": "app:pocketbase",
+   "name": "Superuser dashboard",
+   "kind": "group",
+   "summary": "The admin web app embedded in the executable and served under /_/: collections and their fields, records, logs, settings, backups, crons and an API preview, built with Shablon and Vite."
+  },
+  {
+   "id": "ext",
+   "parent": null,
+   "name": "Outside services and people",
+   "kind": "group",
+   "summary": "The storage, providers and people PocketBase depends on."
+  },
+  {
+   "id": "ext.data",
+   "parent": "ext",
+   "name": "Data",
+   "kind": "group",
+   "summary": "Where PocketBase keeps its state."
+  },
+  {
+   "id": "ext.providers",
+   "parent": "ext",
+   "name": "Providers",
+   "kind": "group",
+   "summary": "The services PocketBase calls."
+  },
+  {
+   "id": "ext.people",
+   "parent": "ext",
+   "name": "People and clients",
+   "kind": "group",
+   "summary": "Who uses PocketBase and the apps that call it."
+  },
+  {
+   "id": "x:sqlite",
+   "parent": "ext.data",
+   "name": "SQLite",
+   "kind": "external",
+   "summary": "The embedded databases in pb_data: data.db for collections and records, auxiliary.db for logs. Opened through the pure-Go modernc driver by default."
+  },
+  {
+   "id": "x:local-disk",
+   "parent": "ext.data",
+   "name": "Local disk",
+   "kind": "external",
+   "summary": "The pb_data folder on the server: uploaded files, backups and the databases, unless S3 is configured."
+  },
+  {
+   "id": "x:s3",
+   "parent": "ext.data",
+   "name": "S3-compatible storage",
+   "kind": "external",
+   "summary": "Any S3-compatible service an administrator configures for uploaded files, backups, or both."
+  },
+  {
+   "id": "x:oauth2-providers",
+   "parent": "ext.providers",
+   "name": "OAuth2 providers",
+   "kind": "external",
+   "summary": "Google, GitHub, Apple, Microsoft and about 30 other sign-in providers, or any OpenID Connect provider."
+  },
+  {
+   "id": "x:smtp",
+   "parent": "ext.providers",
+   "name": "Mail server",
+   "kind": "external",
+   "summary": "The SMTP server an administrator configures, or the local sendmail command, for verification, password-reset, OTP and alert emails."
+  },
+  {
+   "id": "x:release-server",
+   "parent": "ext.providers",
+   "name": "Release servers",
+   "kind": "external",
+   "summary": "GitHub's releases API or another release host, from which the update plugins download a newer executable."
+  },
+  {
+   "id": "x:superuser",
+   "parent": "ext.people",
+   "name": "Superuser",
+   "kind": "external",
+   "summary": "Runs PocketBase, signs in to the dashboard under /_/ and manages collections, records and settings."
+  },
+  {
+   "id": "x:sdk-clients",
+   "parent": "ext.people",
+   "name": "Client apps",
+   "kind": "external",
+   "summary": "Web, mobile and server apps calling the API, usually through the official JavaScript or Dart SDK, and their users who sign in as auth records."
+  },
+  {
+   "id": "x:go-developer",
+   "parent": "ext.people",
+   "name": "Developer extending it",
+   "kind": "external",
+   "summary": "Uses PocketBase as a Go framework, or writes JavaScript in pb_hooks and pb_migrations, to add routes, hooks and jobs."
+  },
+  {
+   "id": "x:nominatim",
+   "parent": "ext.providers",
+   "name": "OpenStreetMap Nominatim",
+   "kind": "external",
+   "summary": "OpenStreetMap's geocoding service, which the dashboard's map picker calls from the browser to find a typed address for a geo point field."
+  }
+ ]
+}

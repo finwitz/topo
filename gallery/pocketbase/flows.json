@@ -1,0 +1,7 @@
+{"flows": [], "feature": [
+ ["flow.api.record-create", "A client creates a record"],
+ ["flow.records.list-filter", "A filtered record list becomes SQL"],
+ ["flow.api.realtime-subscribe", "Realtime subscriptions"],
+ ["flow.auth.oauth2-signin", "Signing in with OAuth2"],
+ ["flow.app.js-hook-record-create", "A JavaScript hook runs"]
+]}

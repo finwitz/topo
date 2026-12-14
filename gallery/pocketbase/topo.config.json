@@ -1,0 +1,181 @@
+{
+ "title": "PocketBase",
+ "generated": "14 December 2026",
+ "repos": [
+  {
+   "key": "app:pocketbase",
+   "name": "pocketbase",
+   "url": "https://github.com/pocketbase/pocketbase",
+   "commit": "9d281ccaba65f2686eb7b0b614ccda72d1116a1b",
+   "note": "mapped from its source code (pocketbase/pocketbase release v0.40.6, committed 2026-10-23)."
+  }
+ ],
+ "regions": [
+  {
+   "id": "app:pocketbase",
+   "rect": [
+    0,
+    0,
+    2600,
+    1000
+   ],
+   "hue": 262,
+   "sat": 40
+  },
+  {
+   "id": "ext",
+   "rect": [
+    0,
+    1100,
+    2600,
+    1420
+   ],
+   "hue": 212,
+   "sat": 14
+  }
+ ],
+ "apps": {
+  "app:pocketbase": {
+   "provenance": "Mapped from source \u00b7 December 2026"
+  }
+ },
+ "owners": [
+  [
+   "core/auth_origin_",
+   "pb.auth"
+  ],
+  [
+   "core/external_auth_",
+   "pb.auth"
+  ],
+  [
+   "core/mfa_",
+   "pb.auth"
+  ],
+  [
+   "core/otp_",
+   "pb.auth"
+  ],
+  [
+   "core/record_model_auth",
+   "pb.auth"
+  ],
+  [
+   "core/record_model_superusers",
+   "pb.auth"
+  ],
+  [
+   "core/record_tokens",
+   "pb.auth"
+  ],
+  [
+   "core/field",
+   "pb.data"
+  ],
+  [
+   "core/validators/",
+   "pb.data"
+  ],
+  [
+   "core/collection_",
+   "pb.data"
+  ],
+  [
+   "core/record_",
+   "pb.data"
+  ],
+  [
+   "core/db",
+   "pb.data"
+  ],
+  [
+   "core/view",
+   "pb.data"
+  ],
+  [
+   "core/migrations_",
+   "pb.data"
+  ],
+  [
+   "migrations/",
+   "pb.data"
+  ],
+  [
+   "core/",
+   "pb.app"
+  ],
+  [
+   "cmd/",
+   "pb.app"
+  ],
+  [
+   "pocketbase.go",
+   "pb.app"
+  ],
+  [
+   "examples/",
+   "pb.app"
+  ],
+  [
+   "tests/",
+   "pb.app"
+  ],
+  [
+   "apis/",
+   "pb.api"
+  ],
+  [
+   "forms/",
+   "pb.api"
+  ],
+  [
+   "tools/auth/",
+   "pb.auth"
+  ],
+  [
+   "tools/security/",
+   "pb.auth"
+  ],
+  [
+   "tools/filesystem/",
+   "pb.files"
+  ],
+  [
+   "tools/mailer/",
+   "pb.files"
+  ],
+  [
+   "mails/",
+   "pb.files"
+  ],
+  [
+   "tools/",
+   "pb.toolkit"
+  ],
+  [
+   "plugins/",
+   "pb.plugins"
+  ],
+  [
+   "ui/",
+   "pb.ui"
+  ]
+ ],
+ "endpoint_fallback": {
+  "api": [
+   "pb.api"
+  ]
+ },
+ "prefix_fallback": {},
+ "area_names": {
+  "fields": "Fields",
+  "records": "Collections, records and database",
+  "app": "App, hooks, commands and plugins",
+  "auth": "Auth",
+  "api": "Web API, router and realtime",
+  "toolkit": "Toolkit, files and mail",
+  "ui": "Superuser dashboard"
+ },
+ "depth": "standard",
+ "vendored": []
+}

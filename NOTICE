@@ -41,12 +41,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Saleor is a trademark of its owners; the example map is not endorsed by them.
 
-The maps in gallery/ quote short excerpts of three projects, each under the MIT License below with its
+The maps in gallery/ quote short excerpts of four projects, each under the MIT License below with its
 own copyright:
 
   FastAPI:          Copyright (c) 2018 Sebastián Ramírez
   MCP Python SDK:   Copyright (c) 2024 Anthropic, PBC
   Hono:             Copyright (c) 2021 - present, Yusuke Wada and Hono contributors
+  PocketBase:       Copyright (c) 2022 - present, Gani Georgiev
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
