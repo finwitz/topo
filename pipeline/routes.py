@@ -38,7 +38,7 @@ PY_INCLUDE = re.compile(r'include_router\(\s*([\w.]+)(?:\s*,[^)]*?prefix\s*=\s*[
 JS_ROUTE = re.compile(r'\b(?:router|app|server|api)\.(get|post|put|patch|delete)\(\s*[`"\']([^`"\']+)[`"\']')
 GO_GROUP = re.compile(r'\b(\w+)\s*:?=\s*(\w+)\.Group\(\s*["`]([^"`]*)["`]')
 GO_CHI_ROUTE = re.compile(r'\b(\w+)\.Route\(\s*["`]([^"`]*)["`]\s*,\s*func\(\s*(\w+)\b')
-GO_CHI_MOUNT = re.compile(r'\b(\w+)\.Mount\(\s*["`]([^"`]*)["`]\s*,\s*([A-Za-z_]\w*)(?!\.)(?:\(\))?')
+GO_CHI_MOUNT = re.compile(r'\b(\w+)\.Mount\(\s*["`]([^"`]*)["`]\s*,\s*([A-Za-z_]\w*)\b(?!\.)(?:\(\))?')
 GO_FUNC = re.compile(r'^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(')
 GO_HANDLE = re.compile(r'\b\w+\.(HandleFunc|Handle)\(\s*["`]([^"`]+)["`]')
 GO_WILDCARD = re.compile(r'\{(\w+)\.\.\.\}')

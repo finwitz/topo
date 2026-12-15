@@ -286,6 +286,11 @@ class Tools(unittest.TestCase):
             '\tr := chi.NewRouter()\n'
             '\tr.Get("/{id}", getUser)\n'
             '\treturn r\n'
+            '}\n'
+            'func admi() chi.Router {\n'
+            '\tr := chi.NewRouter()\n'
+            '\tr.Get("/oops", oops)\n'
+            '\treturn r\n'
             '}\n',
         )
         self.repo.write(
@@ -316,6 +321,8 @@ class Tools(unittest.TestCase):
         self.assertIn(["GET", "/billing/invoices", "srv/billing/router.go:7"], rows)
         self.assertIn(["GET", "/me", "srv/accounts/router.go:4"], rows)
         self.assertNotIn(["GET", "/billing/me", "srv/accounts/router.go:4"], rows)
+        self.assertIn(["GET", "/oops", "srv/cmd/server/main.go:20"], rows)
+        self.assertNotIn(["GET", "/admin/oops", "srv/cmd/server/main.go:20"], rows)
 
     def test_brief_catches_double_ownership(self):
         areas = {"map": self.map, "checkout": self.repo.root, "out": os.path.join(self.t, "briefs"),
