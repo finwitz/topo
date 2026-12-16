@@ -128,7 +128,7 @@ def merge(map_dir):
 
 
 def main():
-    ap = argparse.ArgumentParser(usage=__doc__)
+    ap = argparse.ArgumentParser(usage=__doc__.replace("%", "%%"))
     ap.add_argument("map_dir")
     ap.add_argument("--merge", action="store_true")
     ap.add_argument("--repo", help="the checkout (default MAP_DIR/checkout)")

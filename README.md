@@ -281,6 +281,10 @@ is how it knows under Codex), else the folder the client started it in. It needs
 `routes.py` reads Spring controllers in Java and Kotlin. It combines literal class and method
 paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
 
+`skim.py` reads Go package comments and documented exported functions, methods and types.
+It follows imports within the same Go module using the nearest `go.mod`, skipping `vendor/`
+and `_test.go` files.
+
 To keep a map current, `drift.py` lists the boxes whose cited lines changed since the mapped commit,
 grouped by area, so only those agents run again, and the features they build when the map has a
 Features view. `contracts.py` checks every route a caller uses

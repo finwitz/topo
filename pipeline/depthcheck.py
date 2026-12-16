@@ -532,7 +532,7 @@ def report(map_dir, checkout, limit=20):
 
 
 def main():
-    ap = argparse.ArgumentParser(usage=__doc__)
+    ap = argparse.ArgumentParser(usage=__doc__.replace("%", "%%"))
     ap.add_argument("map_dir")
     ap.add_argument("--repo", help="the checkout (default MAP_DIR/checkout)")
     ap.add_argument("--limit", type=int, default=20)

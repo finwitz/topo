@@ -1,4 +1,4 @@
-"""Skim a Python, TypeScript or JavaScript source tree into Topo boxes: folders as groups, each module
+"""Skim a Python, Go, TypeScript or JavaScript source tree into Topo boxes: folders as groups, each module
 with what its docstring (or leading doc comment) says, its documented public classes and functions, and
 the imports between modules.
 
@@ -183,13 +183,121 @@ def script_module(path, files):
     return script_doc(text), symbols, imports
 
 
+GO_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|`[^`]*`'
+                      r'|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+GO_DECL = re.compile(r"^(package|type|func)\s+(?:\(([^()]*)\)\s*)?(\w+)", re.M)
+
+
+def go_file(path):
+    """Read top-level declarations and literal imports. Keep newlines inside comments and raw strings."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    docs, literals = {}, {}
+
+    def mask(m):
+        token = m[0]
+        if token.startswith("/") and not text[text.rfind("\n", 0, m.start()) + 1:m.start()].strip():
+            doc = comment_text(token)
+            if token.startswith("//go:") or token.startswith("//line "):
+                doc = ""
+            docs[m.end()] = (text.rfind("\n", 0, m.start()) + 1, doc)
+        elif token[0] in ('"', '`'):
+            literals[m.start()] = token[1:-1]
+        return re.sub(r"[^\n]", " ", token)
+
+    code = GO_TOKEN.sub(mask, text)
+    package, symbols, imports = "", [], []
+    depth = offset = 0
+    grouped = False
+    for line, raw in enumerate(code.splitlines(keepends=True), 1):
+        start = offset
+        offset += len(raw)
+        inside = depth
+        depth += raw.count("{") - raw.count("}")
+        if inside:
+            continue
+        header = raw.strip()
+        if re.fullmatch(r"type\s*\(", header):
+            grouped = True
+            continue
+        if grouped and header.startswith(")"):
+            grouped = False
+            continue
+        m = GO_DECL.match("type " + header if grouped else header)
+        if not m:
+            continue
+        pos, lines = start, []
+        while pos and pos - 1 in docs:
+            pos, words = docs[pos - 1]
+            lines.append(words)
+        doc = "\n".join(reversed(lines)).strip()
+        kind, receiver, name = m.groups()
+        if kind == "package":
+            package = doc
+        elif doc and name[0].isupper():
+            if receiver:
+                parts = receiver.split("[")[0].split()
+                if not parts:
+                    continue
+                name = parts[-1].lstrip("*") + "." + name
+            if kind == "type":
+                sig = ("type " if grouped else "") + header.split("{")[0].rstrip()
+            else:
+                sig = script_signature(code, start)
+            symbols.append((name, "class" if kind == "type" else "function", sentence(doc, 200), sig, line))
+    for m in re.finditer(r"^import\b[ \t]*(?:\([^)]*\)|[^\n]*)", code, re.M):
+        for pos, spec in literals.items():
+            if m.start() < pos < m.end():
+                imports.append((code.count("\n", 0, pos) + 1, spec))
+    return package, symbols, imports
+
+
+def go_packages(root, paths):
+    """Resolve imports within the nearest go.mod. Cite the package doc file or the first file by path."""
+    files, owners, targets, modules = {}, {}, {}, {}
+
+    def module(folder):
+        if folder not in modules:
+            manifest = os.path.join(root, folder, "go.mod")
+            if os.path.isfile(manifest):
+                with open(manifest, encoding="utf-8", errors="replace") as fh:
+                    m = re.search(r'^\s*module\s+"?([^"\s]+)', fh.read(), re.M)
+                modules[folder] = (folder, m[1]) if m else None
+            else:
+                modules[folder] = module(os.path.dirname(folder)) if folder else None
+        return modules[folder]
+
+    for path in paths:
+        if not path.endswith(".go"):
+            continue
+        files[path] = go_file(path)
+        folder = os.path.dirname(os.path.relpath(path, root))
+        owner = owners[path] = module(folder)
+        if owner:
+            base, name = owner
+            suffix = os.path.relpath(folder or ".", base or ".").replace(os.sep, "/")
+            key = (owner, name if suffix == "." else name + "/" + suffix)
+            if key not in targets or (files[path][0] and not files[targets[key]][0]):
+                targets[key] = path
+    for path, (doc, symbols, imports) in files.items():
+        resolved = []
+        for line, spec in imports:
+            target = targets.get((owners[path], spec))
+            if target and os.path.dirname(target) != os.path.dirname(path):
+                resolved.append((line, target))
+        files[path] = doc, symbols, resolved
+    return files
+
+
 def code_files(root, top):
-    """The Python, TypeScript and JavaScript files under root/top, in path order, without tests."""
+    """The Python, Go, TypeScript and JavaScript files under root/top, in path order, without tests."""
     out = []
     for d, dirs, fs in os.walk(os.path.join(root, top)):
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not x.startswith(".")]
         for f in fs:
             if f.endswith(".py") and not f.startswith("test_") and f != "__init__.py":
+                out.append(os.path.join(d, f))
+            elif f.endswith(".go") and not f.endswith("_test.go") and "vendor" not in os.path.relpath(d, root).split(os.sep):
                 out.append(os.path.join(d, f))
             elif f.endswith(SCRIPT_EXTS) and not SCRIPT_TEST.search(f):
                 out.append(os.path.join(d, f))
@@ -197,13 +305,15 @@ def code_files(root, top):
 
 
 def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
-    """(nodes, edges) for the Python packages under `dirs` (relative to `root`), cited as prefix + path.
+    """(nodes, edges) for the source files under `dirs` (relative to `root`), cited as prefix + path.
 
     `extras` are (glob, kind, group name) for non-Python files worth a box each (workflows, configs).
     """
     nodes, edges, groups, modules = [], [], {}, {}
 
     def group_for(rel_dir, top):
+        if not rel_dir:
+            return parent
         if rel_dir in groups:
             return groups[rel_dir]
         up = os.path.dirname(rel_dir)
@@ -235,13 +345,14 @@ def skim(root, dirs, *, prefix, parent, id_prefix, repo_key=None, extras=()):
         return gid
 
     scripts = {}   # path: (module id, [(line, imported path)])
-    for top in dirs:
-        paths = code_files(root, top)
+    trees = [(top, code_files(root, top)) for top in dirs]
+    go = go_packages(root, sorted({p for _, paths in trees for p in paths}))
+    for top, paths in trees:
         for path in paths:
             rel = os.path.relpath(path, root).replace(os.sep, "/")
             base = os.path.basename(rel)
-            if path.endswith(SCRIPT_EXTS):
-                doc, symbols, imports = script_module(path, set(paths))
+            if path in go or path.endswith(SCRIPT_EXTS):
+                doc, symbols, imports = (go[path] if path in go else script_module(path, set(paths)))
                 gid = group_for(os.path.dirname(rel), top)
                 mid = f"f:{prefix}{rel}"
                 stem = os.path.splitext(base)[0]

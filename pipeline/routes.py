@@ -19,7 +19,8 @@ nested argument expressions and multiline parameter lists are not followed. Empt
 register the group's own route. In addition,
 Go test-helper packages, folders ending in "test", are skipped) and Django (path(), re_path() and
 url() in urlpatterns, following include() prefixes from the URLconfs that no other one includes).
-Spring in Java and Kotlin uses literal class and method mappings and cites the method name.\nPaths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
+Spring in Java and Kotlin uses literal class and method mappings and cites the method name.
+Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
 result: a route registered dynamically will not appear.
 
 A Django route points at the def or class of its view, else at its path() line. Its parameters come
