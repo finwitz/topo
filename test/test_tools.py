@@ -1310,5 +1310,29 @@ class Features(unittest.TestCase):
         self.assertNotIn("add_line()", r.stdout.split("## The map")[1])   # symbols are left out
 
 
+class SymCheck(unittest.TestCase):
+    """symcheck.py: a short name counts as declared by a Go `type` line, and not by an unrelated line."""
+
+    def test_short_go_type_declarations_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            m, repo = os.path.join(tmp, "m"), os.path.join(tmp, "repo")
+            os.makedirs(m)
+            os.makedirs(os.path.join(repo, "src"))
+            lines = [f"// filler {i}" for i in range(1, 101)]
+            lines[49] = "type S3 struct {"          # line 50
+            lines[69] = "type S3 interface {"       # line 70
+            lines[89] = "\tx := S3{}"               # line 90: names S3 but declares nothing
+            Path(repo, "src", "s3.go").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            nodes = [
+                {"id": "f:src/s3.go#S3", "kind": "function", "paths": ["src/s3.go:50-62"]},
+                {"id": "f:src/s3.go#S3", "kind": "function", "paths": ["src/s3.go:70-80"]},
+                {"id": "f:src/s3.go#S3", "kind": "function", "paths": ["src/s3.go:90-95"]}]
+            Path(m, "topo-data.json").write_text(json.dumps({"nodes": nodes, "edges": []}), encoding="utf-8")
+            r = tool("symcheck.py", m, "--repo", repo)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("symbol/line agreement: 2 ok, 1 mismatched, 0 not checkable", r.stdout)
+            self.assertIn("f:src/s3.go#S3 @ src/s3.go:90-95", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

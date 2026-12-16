@@ -4,8 +4,8 @@ usage: python3 -I pipeline/symcheck.py MAP_DIR --repo CHECKOUT   (run build.py f
 
 For each `f:<path>#<Symbol>` node whose first path carries a line number, the last part of the
 symbol name must appear within three lines of the cited line; a name under three characters (the
-names an obfuscating build gives, such as `q` or `e0`) must appear there as a declaration, `class q` or
-`q(`, since as plain text it would match almost any line. Mismatches usually mean a mapping agent
+names an obfuscating build gives, such as `q` or `e0`) must appear there as a declaration, `class q`,
+`type q` (Go) or `q(`, since as plain text it would match almost any line. Mismatches usually mean a mapping agent
 cited the wrong line; Markdown section ids (e.g. #SectionA vs "Section A") are the common
 false alarm.
 """
@@ -37,7 +37,7 @@ for n in d["nodes"]:
     lines = cache[path]
     if lines is None:
         skipped += 1
-    elif len(key) < 3 and re.search(r"\b(?:class|interface|enum|record)\s+" + re.escape(key) + r"\b|(?<![\w.])"
+    elif len(key) < 3 and re.search(r"\b(?:class|interface|enum|record|type)\s+" + re.escape(key) + r"\b|(?<![\w.])"
                                     + re.escape(key) + r"\s*\(", "\n".join(lines[max(0, line - 4): line + 3])):
         ok += 1
     elif len(key) >= 3 and key.lower() in "\n".join(lines[max(0, line - 4): line + 3]).lower():
