@@ -170,6 +170,23 @@ class Tools(unittest.TestCase):
         self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")),
                          [["GET", "/api/status", "web/api/index.js:2"]])
 
+    def test_routes_express_mount_forms(self):
+        self.repo.write("web/main.js", "const admin = require('./admin');\n"
+                        "const local = require('express').Router();\n"
+                        "app.use('/admin', requireAdmin, admin);\n"
+                        "app.use('/local', local);\n"
+                        "local.get('/ping', handler);\n")
+        self.repo.write("web/admin.js", "const router = express.Router({ mergeParams: true });\n"
+                        "router.delete('/cache', handler);\n"
+                        "module.exports = router;\n")
+        out = os.path.join(self.t, "express.json")
+        r = tool("routes.py", self.repo.root, "web", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["DELETE", "/admin/cache", "web/admin.js:2"],
+            ["GET", "/local/ping", "web/main.js:5"],
+        ])
+
     def test_routes_django_urlconfs(self):
         self.repo.write("web/mysite/urls.py",
                         "from django.urls import include, path\n"
