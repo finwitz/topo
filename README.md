@@ -278,6 +278,9 @@ is how it knows under Codex), else the folder the client started it in. It needs
    an engine, the hosting platform or a person (Unity running `Update`, a user's click) don't count as
    coupling; the analysis says how many it left out.
 
+`routes.py` reads Spring controllers in Java and Kotlin. It combines literal class and method
+paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
+
 To keep a map current, `drift.py` lists the boxes whose cited lines changed since the mapped commit,
 grouped by area, so only those agents run again, and the features they build when the map has a
 Features view. `contracts.py` checks every route a caller uses

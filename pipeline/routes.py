@@ -19,7 +19,7 @@ nested argument expressions and multiline parameter lists are not followed. Empt
 register the group's own route. In addition,
 Go test-helper packages, folders ending in "test", are skipped) and Django (path(), re_path() and
 url() in urlpatterns, following include() prefixes from the URLconfs that no other one includes).
-Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
+Spring in Java and Kotlin uses literal class and method mappings and cites the method name.\nPaths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
 result: a route registered dynamically will not appear.
 
 A Django route points at the def or class of its view, else at its path() line. Its parameters come
@@ -537,6 +537,93 @@ def _collect_express(checkout, files):
     return rows
 
 
+SPRING_TOKEN = re.compile(
+    r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
+    r'|@[\w.]+|\w+|[^\s]', re.S)
+SPRING_METHODS = {"GetMapping": "GET", "PostMapping": "POST", "PutMapping": "PUT",
+                  "DeleteMapping": "DELETE", "PatchMapping": "PATCH"}
+
+
+def _spring_arguments(tokens):
+    """Split arguments at top-level commas, keeping Java and Kotlin arrays together."""
+    start = depth = 0
+    for i, token in enumerate(tokens + [","]):
+        if token in ("(", "[", "{"):
+            depth += 1
+        elif token in (")", "]", "}"):
+            depth -= 1
+        elif token == "," and not depth:
+            if i > start:
+                yield tokens[start:i]
+            start = i + 1
+
+
+def _spring_mapping(name, args):
+    paths = [""]
+    methods = [SPRING_METHODS.get(name, "ANY")]
+    for arg in _spring_arguments(args):
+        key = "value"
+        if arg[1:2] == ["="]:
+            key, arg = arg[0], arg[2:]
+        if arg[:1] in (["{"], ["["]):
+            arg = arg[1:-1]
+        values = ["".join(item) for item in _spring_arguments(arg)]
+        if key in ("path", "value"):
+            paths = [v[1:-1] for v in values if re.fullmatch(r'"[^"]*"', v) and "$" not in v]
+        elif key == "method":
+            methods = [v.split(".")[-1] for v in values
+                       if v.split(".")[-1] in {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE"}]
+    return paths, methods
+
+
+def _collect_spring(text, rel):
+    """Track class bodies so a prefix cannot reach a sibling controller or a method body."""
+    if "Mapping" not in text:
+        return
+    tokens = [m for m in SPRING_TOKEN.finditer(text) if not m[0].startswith(("//", "/*"))]
+    scopes = []
+    mapping = controller = None
+    i = 0
+    while i < len(tokens):
+        token = tokens[i][0]
+        if token.startswith("@"):
+            name = token[1:].split(".")[-1]
+            i += 1
+            args = []
+            if i < len(tokens) and tokens[i][0] == "(":
+                i += 1
+                depth = 1
+                while i < len(tokens) and depth:
+                    part = tokens[i][0]
+                    depth += (part == "(") - (part == ")")
+                    if depth:
+                        args.append(part)
+                    i += 1
+            if name == "RequestMapping" or name in SPRING_METHODS:
+                mapping = _spring_mapping(name, args)
+            continue
+        if token in ("class", "interface", "object") and (not i or tokens[i - 1][0] != "."):
+            controller = mapping or ([""], ["ANY"])
+            mapping = None
+        elif token == "{":
+            scopes.append(controller)
+            controller = mapping = None
+        elif token in ("}", ";", "="):
+            if token == "}" and scopes:
+                scopes.pop()
+            mapping = None
+        elif token == "(" and mapping and scopes and scopes[-1]:
+            prefixes, allowed = scopes[-1]
+            paths, methods = mapping
+            line = text.count("\n", 0, tokens[i - 1].start()) + 1
+            for prefix in prefixes:
+                for path in paths:
+                    for method in allowed if methods == ["ANY"] else methods:
+                        yield method, _join_path(prefix, path), f"{rel}:{line}"
+            mapping = None
+        i += 1
+
+
 def collect(checkout, folder="."):
     """[(METHOD, path, "file:line")] for every route declared under checkout/folder, sorted by path."""
     base = os.path.join(checkout, folder)
@@ -568,6 +655,9 @@ def collect(checkout, folder="."):
                 rows.append((method.upper(), (included.get(module, "") + prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
     rows.extend(_collect_django(checkout, py))
     rows.extend(_collect_express(checkout, sorted(walk(base, (".js", ".mjs", ".ts")))))
+    for f in sorted(walk(base, (".java", ".kt"))):
+        with open(f, encoding="utf-8", errors="replace") as stream:
+            rows.extend(_collect_spring(stream.read(), os.path.relpath(f, checkout).replace(os.sep, "/")))
     go_func_rows = {}
     go_mounts = []
     for f in sorted(walk(base, (".go",))):

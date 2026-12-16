@@ -118,6 +118,50 @@ class Tools(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("no drift", r.stdout)
 
+    def test_routes_spring(self):
+        self.repo.write("src/Shop.java", '''@RequestMapping("/api/")
+class Shop {
+    @GetMapping(path = "/users/{id}", produces = "application/json")
+    @Deprecated
+    public User find(@PathVariable int id) { return null; }
+    @RequestMapping(
+        value = {"new", "/copy"}, method = {RequestMethod.POST, RequestMethod.PUT})
+    void save() {}
+    // @DeleteMapping("/wrong")
+    String example = "@GetMapping";
+    @GetMapping(BASE + "/dynamic")
+    void dynamic() {}
+}
+class Health {
+    @RequestMapping("/health")
+    void check() {}
+}
+''')
+        self.repo.write("src/Orders.kt", '''@RequestMapping(path = ["/orders", "/items"])
+class Orders {
+    @PostMapping
+    fun add() = Unit
+    @PatchMapping("/{id}")
+    fun change() = Unit
+    /* @GetMapping("/ignored") */
+    @DeleteMapping(value = "/{id}")
+    fun remove() = Unit
+}
+''')
+        self.repo.write("src/test/Skip.java", 'class Skip { @GetMapping("/test") void test() {} }')
+        self.repo.commit()
+        out = os.path.join(self.t, "spring.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
+        expected = [["GET", "/api/users/{id}", "src/Shop.java:5"], ["ANY", "/health", "src/Shop.java:16"]]
+        expected += [[verb, "/api/" + path, "src/Shop.java:8"]
+                     for verb in ("POST", "PUT") for path in ("new", "copy")]
+        for prefix in ("/orders", "/items"):
+            expected.extend([["POST", prefix, "src/Orders.kt:4"], ["PATCH", prefix + "/{id}", "src/Orders.kt:6"],
+                             ["DELETE", prefix + "/{id}", "src/Orders.kt:9"]])
+        self.assertCountEqual(rows, expected)
+
     def test_routes_with_router_prefixes(self):
         self.repo.write("api/main.py", "from fastapi import FastAPI\napp = FastAPI()\n"
                         "app.include_router(items.router, prefix='/v1')\n@app.get('/health')\ndef h(): ...\n")
