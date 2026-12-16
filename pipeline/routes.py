@@ -19,6 +19,7 @@ nested argument expressions and multiline parameter lists are not followed. Empt
 register the group's own route. In addition,
 Go test-helper packages, folders ending in "test", are skipped) and Django (path(), re_path() and
 url() in urlpatterns, following include() prefixes from the URLconfs that no other one includes).
+Laravel's app/Http/routes.php supplies literal Route calls outside prefixed groups.
 Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
 result: a route registered dynamically will not appear.
 
@@ -537,6 +538,44 @@ def _collect_express(checkout, files):
     return rows
 
 
+# Consume strings and comments before looking for calls, so examples inside them are never routes.
+PHP_TOKEN = re.compile(
+    r"""//[^\n]*|\#[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
+    r"""|[\w$\\]+|::|->|[^\s]""", re.S)
+LARAVEL_VERBS = {"get", "post", "put", "patch", "delete", "options", "any"}
+
+
+def _collect_laravel(text, rel):
+    """Literal Route calls in Laravel's app/Http/routes.php, including web middleware groups."""
+    tokens = [m for m in PHP_TOKEN.finditer(text) if not m[0].startswith(("//", "#", "/*"))]
+    parts = [m[0] for m in tokens]
+    groups = []
+    skipped = False
+    pending = False
+    for i, token in enumerate(parts):
+        if token == "{":
+            groups.append(skipped)
+            skipped = skipped or pending
+            pending = False
+        elif token == "}" and groups:
+            skipped = groups.pop()
+        elif token == ";":
+            pending = False
+        elif token == "prefix" and i and parts[i - 1] in ("::", "->"):
+            pending = True
+        elif token in ("'prefix'", '"prefix"') and parts[i + 1:i + 3] == ["=", ">"]:
+            pending = True
+        if skipped or token not in ("Route", "\\Route", "Illuminate\\Support\\Facades\\Route"):
+            continue
+        if i + 5 >= len(parts) or parts[i + 1] != "::" or parts[i + 3] != "(" or parts[i + 5] != ",":
+            continue
+        method, path = parts[i + 2].lower(), parts[i + 4]
+        if method not in LARAVEL_VERBS or path[0] not in "'\"" or "\\" in path or "$" in path:
+            continue
+        line = text.count("\n", 0, tokens[i].start()) + 1
+        yield method.upper(), _join_path("", path[1:-1]), f"{rel}:{line}"
+
+
 def collect(checkout, folder="."):
     """[(METHOD, path, "file:line")] for every route declared under checkout/folder, sorted by path."""
     base = os.path.join(checkout, folder)
@@ -567,6 +606,11 @@ def collect(checkout, folder="."):
             for method in re.findall(r'["\'](\w+)["\']', methods or "'GET'"):
                 rows.append((method.upper(), (included.get(module, "") + prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
     rows.extend(_collect_django(checkout, py))
+    for f in sorted(walk(base, (".php",))):
+        rel = os.path.relpath(f, checkout).replace(os.sep, "/")
+        if ("/" + rel).endswith("/app/Http/routes.php"):
+            with open(f, encoding="utf-8", errors="replace") as stream:
+                rows.extend(_collect_laravel(stream.read(), rel))
     rows.extend(_collect_express(checkout, sorted(walk(base, (".js", ".mjs", ".ts")))))
     go_func_rows = {}
     go_mounts = []

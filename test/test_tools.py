@@ -118,6 +118,38 @@ class Tools(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("no drift", r.stdout)
 
+    def test_routes_laravel_web_group(self):
+        path = "app/Http/routes.php"
+        self.repo.write(path, '''<?php
+Route::group(['middleware' => ['web']], function () {
+    Route::get('/', function () {});
+    Route::post(
+        "task", 'TaskController@store');
+    Route::delete('/task/{id}', function ($id) {});
+    // Route::get('comment', 'Controller');
+    /* Route::post("example", 'Controller'); */
+    $example = "Route::get('fake', 'Controller');";
+    Route::get('/base/' . $id, 'Controller');
+    Route::get("/$name", 'Controller');
+    Route::group(['prefix' => 'api'], function () {
+        Route::get('hidden', function () {});
+    });
+});
+Route::prefix('admin')->group(function () {
+    Route::post('hidden', 'Controller');
+});
+Route::patch('task/{id}', 'TaskController@update');
+''')
+        self.repo.write("vendor/app/Http/routes.php", "<?php Route::get('/vendor', 'Controller');")
+        self.repo.write("example.php", "<?php Route::get('/other', 'Controller');")
+        self.repo.commit()
+        out = os.path.join(self.t, "laravel.json")
+        r = tool("routes.py", self.repo.root, ".", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertCountEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/", path + ":3"], ["POST", "/task", path + ":4"],
+            ["DELETE", "/task/{id}", path + ":6"], ["PATCH", "/task/{id}", path + ":19"]])
+
     def test_routes_with_router_prefixes(self):
         self.repo.write("api/main.py", "from fastapi import FastAPI\napp = FastAPI()\n"
                         "app.include_router(items.router, prefix='/v1')\n@app.get('/health')\ndef h(): ...\n")

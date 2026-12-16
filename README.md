@@ -278,6 +278,9 @@ is how it knows under Codex), else the folder the client started it in. It needs
    an engine, the hosting platform or a person (Unity running `Update`, a user's click) don't count as
    coupling; the analysis says how many it left out.
 
+For Laravel applications using `app/Http/routes.php`, `routes.py` reads literal paths on direct
+`Route` calls inside and outside middleware groups. It skips computed paths and prefixed groups.
+
 To keep a map current, `drift.py` lists the boxes whose cited lines changed since the mapped commit,
 grouped by area, so only those agents run again, and the features they build when the map has a
 Features view. `contracts.py` checks every route a caller uses
