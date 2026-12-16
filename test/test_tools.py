@@ -42,6 +42,14 @@ class Repo:
 
 
 class Tools(unittest.TestCase):
+    def test_mapping_help_percentages(self):
+        for name, expected in (("finish.py", "98% or more"), ("depthcheck.py", "80% or more")):
+            with self.subTest(tool=name):
+                result = tool(name, "--help")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
+                self.assertNotIn("%%", result.stdout)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.t = self.tmp.name
