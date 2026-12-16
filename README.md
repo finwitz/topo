@@ -158,7 +158,8 @@ uncommitted work never reaches the map and nothing in your clone changes. Topo r
 own; the agents read your code through Claude Code, and the map stays on your machine.
 
 **Keeping it current.** `/topo:refresh` lists the boxes whose cited lines changed since the mapped
-commit and re-runs only the agents for those areas.
+commit and re-runs only the agents for those areas. On a map with a Features view it also names the
+features those changes touch, and brings `features.json` in line with the refreshed boxes.
 
 Not using Claude Code? The method is plain: [`MAPPING_PLAYBOOK.md`](MAPPING_PLAYBOOK.md) describes it
 for any agent that can read files and run commands, and the skills in `.claude/skills/` are the same
@@ -193,9 +194,11 @@ handed over. Each finding an agent reports is checked again in the code before i
 The plugin also starts Topo's map server (Model Context Protocol, MCP), so the agent you code with can
 ask a finished map about the code in front of it, in Claude Code and in Codex alike:
 
-- `topo_owner`: which box owns this file and line, and where it sits in the system
-- `topo_box`: what a box is and does, its files and lines, what it calls and what calls it
+- `topo_owner`: which box owns this file and line, where it sits in the system, and the features it builds
+- `topo_box`: what a box is and does, its files and lines, what it calls and what calls it, its features
 - `topo_connections`: what depends on this and what it depends on, up to four hops (the impact of a change)
+- `topo_features`: what the product does, from the Features view: the feature tree (built, partial or
+  documents only), one feature's boxes and entry points, and how a roadmap or feature list scores
 - `topo_find`, `topo_flow`, `topo_analysis`: search, walk a guided flow, read the analysis
 
 Ask in plain words ("what depends on the function I'm changing?") and the agent picks the tools. The
@@ -230,7 +233,9 @@ is how it knows under Codex), else the folder the client started it in. It needs
   (with the terms searched for, run again by a script), or to check by hand. One agent writes it from
   the finished map, with about 3.5 million tokens on the Saleor example (`pipeline/features.py`); click
   a feature to light it up on the map. The `map` skill asks for the list before it starts, and the view
-  can be added to a finished map later without mapping again.
+  can be added to a finished map later without mapping again. Once a map has it, the feature tree goes
+  wherever the map is read: the map server's answers name the features a box builds, and a refresh
+  says which features a change touches and keeps the tree in step with the code.
 - **Insights.** The strongest coupling between subsystems, the most depended-on parts, unfinished work
   with the most dependents, and build status by subsystem.
 - **Stack, search, boundaries and export.** Every outside service and technology, search with `/`,
@@ -274,7 +279,8 @@ is how it knows under Codex), else the folder the client started it in. It needs
    coupling; the analysis says how many it left out.
 
 To keep a map current, `drift.py` lists the boxes whose cited lines changed since the mapped commit,
-grouped by area, so only those agents run again. `contracts.py` checks every route a caller uses
+grouped by area, so only those agents run again, and the features they build when the map has a
+Features view. `contracts.py` checks every route a caller uses
 against the routes its target serves.
 
 ### Android app packages

@@ -24,6 +24,7 @@ private folder). If the user names no map, list the folders in `~/topo-maps/` an
 1. **Measure.** `python3 -I <topo>/pipeline/drift.py <map> --out <map>/drift.json`. Per repository:
    commits since the mapped one, boxes whose cited lines changed (re-read these), files changed
    elsewhere (usually fine), moved or deleted files, and new folders no box covers, grouped by area.
+   On a map with a Features view it also lists the features whose boxes changed (step 7).
    No drift: stop here.
 2. **Checkout at head.** `python3 -I <topo>/pipeline/checkout.py <map> --at head --out <new folder>`.
 3. **Re-brief only the affected areas.** Reuse the map's `areas.json` with
@@ -40,6 +41,20 @@ private folder). If the user names no map, list the folders in `~/topo-maps/` an
    new folder.
 6. **Rebuild and check.** `python3 -I <topo>/pipeline/finish.py <map>` validates every slice together,
    lists references with no exact box, builds the page, checks cited lines and writes the analysis; fix
-   what it reports in `parts/` and run it again until it passes. For a
+   what it reports in `parts/` (what its `== features` section reports goes in `features.json`: step 7)
+   and run it again until it passes. For a
    client's map, regenerate its shareable copy with the `share` skill. Read the new `ANALYSIS.md` section
    on integration contracts: a refresh is when a broken contract appears.
+7. **Features.** On a map with a Features view (`<map>/features.json`), `finish.py` checks the feature
+   tree against the refreshed map: every box and flow a feature cites must still be on it, and features
+   must still claim 80% of its endpoints and 90% of its flows. Start from the features `drift.json` lists
+   as touched. Where a feature cites a box that went away, point it at the box that took its place (the
+   moved paths in `drift.json` and the refreshed slice say which) or drop it; give new endpoints and
+   flows to the feature they belong to, or add a feature (area > feature > sub-feature, at most three
+   levels). Keep feature ids, since the reference list's items name them, and don't write statuses: they
+   follow the boxes. The check searches the new code again for every reference item marked "not found";
+   read what it finds, and mark an item "matched", with its feature, when the code now has it. When much
+   of the tree has moved, run `python3 -I <topo>/pipeline/features.py brief <map> [--reference
+   <map>/reference/<list>] --out <map>/features-brief.md` again and have one agent rewrite
+   `features.json` from the brief and the old file. Run `finish.py` until it passes, and name the
+   touched features in the hand-over with what changed in each.

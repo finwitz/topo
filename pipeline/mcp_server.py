@@ -4,8 +4,9 @@ usage: python3 -I pipeline/mcp_server.py            (an MCP client starts it and
 
 Any MCP client (Claude Code, Codex, Cursor, Gemini CLI and others) can ask a finished map what owns a
 file, what a box does, what calls it and what it calls, how a request flows through the system, and
-what the analysis found. It never makes or changes a map (the map skill does that) and never runs or
-writes anything in a repository.
+what the analysis found. When the map has a Features view (features.json), every box answer also names
+the features it builds, and topo_features reads the feature tree and the reference list's score. It
+never makes or changes a map (the map skill does that) and never runs or writes anything in a repository.
 
 Maps it serves: every folder holding a topo.config.json in ~/topo-maps/, in Topo's own maps/ (the
 example), and in each folder of $TOPO_MAPS (a list separated like PATH, of maps or of folders of maps).
@@ -33,7 +34,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOPO = os.path.dirname(HERE)
 VERSION = "0.3.0"
-SOURCES = ("topo.config.json", "skeleton.json", "flows.json")
+SOURCES = ("topo.config.json", "skeleton.json", "flows.json", "features.json")
 
 INSTRUCTIONS = """Topo maps are zoomable maps of software systems read from their code: applications, subsystems,
 modules and files, down to functions, with the connections between them (calls, requests, reads, writes),
@@ -42,8 +43,10 @@ guided flows and an analysis. Every box cites files and lines at the commit the 
 Use topo_owner first when you are working on a file: it says which box owns it and what that part of the
 system is. topo_box explains a box and lists its connections; topo_connections follows them further
 (what depends on this, what it depends on); topo_find searches by name; topo_flow walks a request through
-the system. A box describes the code at the map's commit: when an answer says the clone has moved on,
-read the cited lines before relying on it."""
+the system. A map with a Features view also says what the product does: topo_owner and topo_box name the
+features a box builds, and topo_features lists the features (built, partial or documents only) and how
+a roadmap or feature list scores against the code. A box describes the code at the map's commit: when an
+answer says the clone has moved on, read the cited lines before relying on it."""
 
 
 # ---------------------------------------------------------------------------------------------- maps
@@ -97,6 +100,14 @@ class Map:
         for e in self.edges:
             self.out.setdefault(e["from"], []).append(e)
             self.into.setdefault(e["to"], []).append(e)
+        # the Features view, when the map has one: build.py embeds features.json with each feature's status
+        self.features = {f["id"]: f for f in data.get("features", [])}
+        self.reference = data.get("reference")
+        self.fkids, self.cited_by = {}, {}   # feature -> its sub-features; box -> the features citing it
+        for f in data.get("features", []):
+            self.fkids.setdefault(f.get("parent"), []).append(f["id"])
+            for i in dict.fromkeys((f.get("entry") or []) + (f.get("boxes") or [])):
+                self.cited_by.setdefault(i, []).append(f["id"])
         try:
             with open(os.path.join(folder, "clones.json"), encoding="utf-8") as f:
                 self.clones = {k: os.path.expanduser(v) for k, v in json.load(f).items()}
@@ -175,6 +186,43 @@ class Map:
                 stack += self.children.get(x, [])
         return seen
 
+    # ---------- features
+    def feature_trail(self, fid):
+        names, f = [], self.features.get(fid)
+        while f and f.get("parent") in self.features:
+            f = self.features[f["parent"]]
+            names.append(f.get("name") or f["id"])
+        return " > ".join(reversed(names))
+
+    def feature_brief(self, fid):
+        f = self.features[fid]
+        out = {"id": fid, "name": f.get("name"), "status": f.get("status")}
+        if self.feature_trail(fid):
+            out["in"] = self.feature_trail(fid)
+        return out
+
+    def features_of(self, nid):
+        """The features a box builds: those citing it, then those citing a box it sits in (nearest first),
+        then those citing boxes inside it (most boxes first). A feature owns the boxes it cites and
+        everything inside them, as its status does (features.py)."""
+        out, seen, x, up = [], set(), nid, set()
+        while x in self.nodes and x not in up:
+            up.add(x)
+            for fid in self.cited_by.get(x, []):
+                if fid not in seen:
+                    seen.add(fid)
+                    out.append(self.feature_brief(fid) | ({"cites": "this box"} if x == nid else
+                                                          {"cites": "a box it sits in", "via": self.brief(x)}))
+            x = self.nodes[x].get("parent")
+        inside = {}
+        for y in self.subtree(nid) - {nid}:
+            for fid in self.cited_by.get(y, []):
+                if fid not in seen:
+                    inside[fid] = inside.get(fid, 0) + 1
+        for fid, k in sorted(inside.items(), key=lambda kv: -kv[1]):
+            out.append(self.feature_brief(fid) | {"cites": f"{k} box{'es' if k > 1 else ''} inside it"})
+        return out
+
 
 class ToolError(Exception):
     pass
@@ -223,12 +271,13 @@ def here_map(folders):
 
 def load(name=None, box=None):
     """The map called name (its folder's name, or a path to it). With no name: the map holding the box
-    asked about when only one does, else the map whose clone holds a workspace root of the client's or
-    the folder it started the server in, else the only map."""
+    (or flow, or feature) asked about when only one does, else the map whose clone holds a workspace root
+    of the client's or the folder it started the server in, else the only map."""
     folders = map_folders()
     if not name and len(folders) > 1:
         if box:
-            having = [f for f in folders if box in load(f).nodes or any(x["id"] == box for x in load(f).flows)]
+            having = [f for f in folders if box in load(f).nodes or box in load(f).features
+                      or any(x["id"] == box for x in load(f).flows)]
             if len(having) == 1:
                 return load(having[0])
         here = here_map(folders)
@@ -280,6 +329,17 @@ def tool_maps(args):
             with open(os.path.join(f, "clones.json"), encoding="utf-8") as fh:
                 item["clones"] = sorted(os.path.expanduser(v) for v in json.load(fh).values())
         except (OSError, ValueError):
+            pass
+        try:
+            with open(os.path.join(f, "features.json"), encoding="utf-8") as fh:
+                doc = json.load(fh)
+            feats = doc.get("features") or []
+            parents = {x.get("parent") for x in feats}
+            item["features_view"] = {"areas": sum(1 for x in feats if not x.get("parent")),
+                                     "features": sum(1 for x in feats if x["id"] not in parents)}   # as the viewer counts them
+            if (doc.get("reference") or {}).get("items"):
+                item["features_view"]["reference"] = doc["reference"].get("name", "Reference list")
+        except (OSError, ValueError, AttributeError, KeyError):
             pass
         out.append(item)
     return {"maps": out}
@@ -339,6 +399,9 @@ def tool_box(args):
     flows = [f for f in m.flows if any(s["node"] == nid for s in f.get("steps", []))]
     if flows:
         out["flows"] = [{"id": f["id"], "name": f.get("name")} for f in flows]
+    feats = m.features_of(nid)
+    if feats:
+        out["features"] = feats[:20] + ([{"more": len(feats) - 20}] if len(feats) > 20 else [])
     out["mapped_at"] = m.drift()
     return out
 
@@ -401,12 +464,16 @@ def tool_owner(args):
         file_boxes = sorted({b[2] for b in best if b[0] in (3, 2)})
         nid = owners[0]
         n = m.nodes[nid]
-        results.append({"map": m.name, "path": path, "box": m.brief(nid) | {"summary": n.get("summary"), "in": m.trail(nid)},
-                        "also": [m.brief(o) for o in owners[1:5]],
-                        "symbols_in_file": [m.brief(x) for x in sorted({b[2] for b in best if b[0] == 2})][:30]
-                        if line is None or top[0] != 4 else [],
-                        "file_boxes": [m.brief(x) for x in file_boxes if x != nid][:5],
-                        "mapped_at": m.drift()})
+        result = {"map": m.name, "path": path, "box": m.brief(nid) | {"summary": n.get("summary"), "in": m.trail(nid)},
+                  "also": [m.brief(o) for o in owners[1:5]],
+                  "symbols_in_file": [m.brief(x) for x in sorted({b[2] for b in best if b[0] == 2})][:30]
+                  if line is None or top[0] != 4 else [],
+                  "file_boxes": [m.brief(x) for x in file_boxes if x != nid][:5]}
+        feats = m.features_of(nid)
+        if feats:   # the features this code builds, from the map's Features view
+            result["features"] = [{k: f[k] for k in ("id", "name", "status", "in") if k in f} for f in feats[:6]]
+        result["mapped_at"] = m.drift()
+        results.append(result)
     if not results:
         raise ToolError(f"no box cites {raw}" + (" in a map whose clones hold it" if absolute else "")
                         + "; it may be folded into a parent folder's box, or newer than the map")
@@ -464,6 +531,66 @@ def tool_flow(args):
             "steps": [{"step": i, "text": s.get("text")} | m.brief(s["node"]) for i, s in enumerate(f.get("steps", []), 1)]}
 
 
+def tool_features(args):
+    m = load(args.get("map"), args.get("id"))
+    if not m.features:
+        raise ToolError(f"{m.name} has no Features view; the map skill adds one to a finished map "
+                        "(features.py brief, one agent writes features.json, then finish.py)")
+    fid = args.get("id")
+    if fid:
+        f = m.features.get(fid)
+        if not f:
+            stem = fid.rsplit(".", 1)[0]   # feat.orders.nope -> the features under feat.orders
+            close = [x for x in m.features if fid in x or ("." in stem and (x + ".").startswith(stem + "."))][:8]
+            raise ToolError(f"no feature {fid!r} in {m.name}" + (f"; close: {', '.join(close)}" if close else
+                                                                 "; call topo_features without an id to list them"))
+        out = {"map": m.name, "id": fid, "name": f.get("name"), "summary": f.get("summary"), "status": f.get("status"),
+               "boxes_inside": f.get("count", 0)}
+        if m.feature_trail(fid):
+            out["in"] = m.feature_trail(fid)
+        kids = m.fkids.get(fid, [])
+        if kids:
+            out["sub_features"] = [m.feature_brief(k) | {"summary": m.features[k].get("summary")} for k in kids]
+        for k in ("entry", "boxes"):
+            if f.get(k):
+                out[k] = [m.brief(i) | {"in": m.trail(i)} for i in f[k][:40]] + ([{"more": len(f[k]) - 40}] if len(f[k]) > 40 else [])
+        names = {x["id"]: x.get("name") for x in m.flows}
+        if f.get("flows"):
+            out["flows"] = [{"id": i, "name": names.get(i)} for i in f["flows"]]
+        items = [it for it in (m.reference or {}).get("items", []) if it.get("feature") == fid]
+        if items:
+            out["reference_items"] = [{"text": it["text"], "state": it["state"]} for it in items]
+        out["mapped_at"] = m.drift()
+        return out
+    words = [w for w in re.split(r"\s+", (args.get("query") or "").lower().strip()) if w]
+    status = args.get("status")
+    out = {"map": m.name}
+    leaves = [x for x in m.features.values() if x["id"] not in m.fkids]
+    out["counts"] = {"areas": len(m.fkids.get(None, [])), "features": len(leaves)} | {
+        s: sum(1 for x in leaves if x.get("status") == s) for s in ("built", "partial", "docs")}
+    if words or status:
+        hits = [x for x in m.features.values() if (not status or x.get("status") == status)
+                and all(w in f"{x.get('name', '')} {x.get('summary', '')} {x['id']}".lower() for w in words)]
+        out["features"] = [m.feature_brief(x["id"]) | {"summary": x.get("summary"), "boxes_inside": x.get("count", 0)}
+                           for x in hits]
+    else:
+        def node(fid):
+            x = m.features[fid]
+            item = {"id": fid, "name": x.get("name"), "status": x.get("status"), "boxes_inside": x.get("count", 0),
+                    "summary": x.get("summary")}
+            if m.fkids.get(fid):
+                item["features"] = [node(k) for k in m.fkids[fid]]
+            return item
+        out["areas"] = [node(a) for a in m.fkids.get(None, [])]
+    ref = m.reference
+    if ref and ref.get("items") and not (words or status):
+        states = ("matched", "not found", "check", "out of scope")
+        out["reference"] = {"name": ref.get("name"), "score": {s: sum(1 for it in ref["items"] if it["state"] == s) for s in states},
+                            "items": [{k: it[k] for k in ("text", "state", "feature", "searched", "found", "note") if it.get(k)}
+                                      for it in ref["items"]]}
+    return out
+
+
 def tool_analysis(args):
     m = load(args.get("map"))
     path = os.path.join(m.folder, "ANALYSIS.md")
@@ -486,12 +613,14 @@ MAP = {"map": {"type": "string", "description": "The map's name, from topo_maps 
 TOOLS = [
     ("topo_maps", tool_maps, "List the Topo maps on this machine: their repositories, the commit each was read at, "
      "the local clones and the page.", {}, []),
-    ("topo_owner", tool_owner, "Which box of a map owns a file (and line): what that part of the system is and where "
-     "it sits. Give an absolute path in a clone the map knows, or a path as the repository has it.",
+    ("topo_owner", tool_owner, "Which box of a map owns a file (and line): what that part of the system is, where "
+     "it sits, and the features it builds when the map has a Features view. Give an absolute path in a clone the "
+     "map knows, or a path as the repository has it.",
      {"path": {"type": "string", "description": "A file path, absolute or relative to its repository; path:line also works"},
       "line": {"type": "integer", "description": "A line in the file, for the box of the symbol around it"}, **MAP}, ["path"]),
     ("topo_box", tool_box, "Everything a map says about one box: what it is, how it works, its files and lines (with "
-     "links and local paths), its children, what it calls and what calls it, and the flows it is part of.",
+     "links and local paths), its children, what it calls and what calls it, the flows it is part of, and the "
+     "features it builds (when the map has a Features view).",
      {"id": {"type": "string", "description": "The box's id, such as f:src/app.py#main"},
       "limit": {"type": "integer", "description": "Connections to list each way (default 25)"}, **MAP}, ["id"]),
     ("topo_connections", tool_connections, "What a box (and everything inside it) depends on and what depends on it, "
@@ -508,6 +637,14 @@ TOOLS = [
     ("topo_flow", tool_flow, "The guided flows of a map: without an id, list them (featured first, optionally matching a "
      "query); with an id, walk its steps, each on a real box.",
      {"id": {"type": "string"}, "query": {"type": "string"}, **MAP}, []),
+    ("topo_features", tool_features, "What the product does, from the map's Features view: areas and features, each "
+     "built, partial or docs (known only from documents), with the reference list (a roadmap, PRD or feature list) "
+     "scored against the code: matched, not found, check (by hand) or out of scope. Without an id, the whole tree "
+     "and the score, or the features matching a query or status; with an id, one feature's boxes, entry points, "
+     "flows and reference items.",
+     {"id": {"type": "string", "description": "A feature's id, such as feat.checkout.gift-cards"},
+      "query": {"type": "string", "description": "Words that must all appear in a feature's name, summary or id"},
+      "status": {"type": "string", "enum": ["built", "partial", "docs"]}, **MAP}, []),
     ("topo_analysis", tool_analysis, "The map's analysis (ANALYSIS.md): the strongest coupling, the most depended-on "
      "parts, duplication and unfinished work. Without a section, list the sections.",
      {"section": {"type": "string", "description": "A section heading, or a word from it"}, **MAP}, []),

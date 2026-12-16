@@ -84,6 +84,35 @@ class Tools(unittest.TestCase):
                                    "f:app/src/a.py#late": "file changed", "f:app/src/b.py": "gone"})
         self.assertEqual(rep["uncovered"], {"src/new": 1})
 
+    def test_drift_names_the_features_a_change_touches(self):
+        # a feature owns the boxes it cites and everything inside them
+        Path(self.map, "skeleton.json").write_text(json.dumps({"nodes": [
+            {"id": "x.alpha", "name": "Alpha", "kind": "group"}, {"id": "x.beta", "name": "Beta", "kind": "group"}]}), encoding="utf-8")
+        Path(self.map, "parts", "core.json").write_text(json.dumps({"area": "core", "nodes": [
+            {"id": "f:app/src/a.py#early", "parent": "x.alpha", "paths": ["app/src/a.py:2-4"]},
+            {"id": "f:app/src/a.py#late", "parent": "x.alpha", "paths": ["app/src/a.py:15-18"]},
+            {"id": "f:app/src/b.py", "parent": "x.beta", "paths": ["app/src/b.py"]}], "edges": []}), encoding="utf-8")
+        Path(self.map, "features.json").write_text(json.dumps({"features": [
+            {"id": "feat.a", "name": "A", "summary": "A."},
+            {"id": "feat.a.one", "parent": "feat.a", "name": "One", "summary": "One.", "boxes": ["x.alpha"]},
+            {"id": "feat.a.two", "parent": "feat.a", "name": "Two", "summary": "Two.", "entry": ["f:app/src/b.py"]},
+            {"id": "feat.a.three", "parent": "feat.a", "name": "Three", "summary": "Three.", "boxes": ["f:app/src/a.py#late"]},
+            {"id": "feat.a.four", "parent": "feat.a", "name": "Four", "summary": "Untouched.", "boxes": ["x.beta.nothing"]}]}),
+            encoding="utf-8")
+        text = Path(self.repo.root, "src/a.py").read_text(encoding="utf-8").replace("line 3\n", "line three\n")
+        self.repo.write("src/a.py", text)
+        sh(self.repo.root, "git", "rm", "-q", "src/b.py")
+        self.repo.commit("change")
+        out = os.path.join(self.t, "drift.json")
+        r = tool("drift.py", self.map, "--out", out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        feats = json.loads(Path(out).read_text(encoding="utf-8"))["repos"][0]["features"]
+        self.assertEqual(list(feats), ["feat.a.one", "feat.a.three", "feat.a.two"])   # most boxes first, then by id
+        self.assertEqual((feats["feat.a.one"]["boxes"], feats["feat.a.one"]["reasons"]),
+                         (2, {"cited lines changed": 1, "file changed": 1}))
+        self.assertEqual(feats["feat.a.two"]["reasons"], {"gone": 1})
+        self.assertIn("features touched: 3 (One 2, Three 1, Two 1)", r.stdout)
+
     def test_no_drift(self):
         r = tool("drift.py", self.map, "--fail-on-drift")
         self.assertEqual(r.returncode, 0)

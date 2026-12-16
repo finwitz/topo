@@ -10,6 +10,9 @@ For every repository in topo.config.json with a mapped commit and a clone listed
 - moved / gone: a cited file was renamed (with the new path) or deleted
 - uncovered: new files no box cites, by folder: candidates for new boxes
 - commits: how many landed since, with the latest subjects (for engagements, new actions to record)
+- features: on a map with a Features view (features.json), the features whose boxes changed: a feature
+  owns the boxes it cites and everything inside them, so a changed box counts for every feature that
+  cites it or a box it sits in
 
 Affected boxes are grouped by the slice (area) that holds them, so only those areas' agents need to
 run again. After re-mapping, set each repo's commit in the config to the new head. Read-only.
@@ -48,6 +51,36 @@ def cited(spec):
     return m.group(1), ((lo, int(m.group(3) or lo)) if lo else None)
 
 
+def features_by_box(map_dir):
+    """features.json, when the map has one: box -> the features citing it, and each feature's name"""
+    path = os.path.join(map_dir, "features.json")
+    if not os.path.exists(path):
+        return {}, {}
+    by_box, names = defaultdict(list), {}
+    for f in json.load(open(path, encoding="utf-8")).get("features") or []:
+        names[f["id"]] = f.get("name") or f["id"]
+        for i in dict.fromkeys((f.get("entry") or []) + (f.get("boxes") or [])):
+            by_box[i].append(f["id"])
+    return by_box, names
+
+
+def features_touched(items, parent, by_box, names):
+    """The features whose boxes these drift items touch, most boxes first: a feature owns the boxes it
+    cites and everything inside them (as its status does in features.py)."""
+    out = {}
+    for it in items:
+        mine, x, seen = set(), it["id"], set()
+        while x and x not in seen:
+            seen.add(x)
+            mine.update(by_box.get(x, []))
+            x = parent.get(x)
+        for fid in mine:
+            t = out.setdefault(fid, {"id": fid, "name": names[fid], "boxes": 0, "reasons": {}})
+            t["boxes"] += 1
+            t["reasons"][it["reason"]] = t["reasons"].get(it["reason"], 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: (-kv[1]["boxes"], kv[0])))
+
+
 def main():
     # its report marks checks with ✓ and ✗: a Windows pipe's default encoding (cp1252) can't write them
     sys.stdout.reconfigure(encoding="utf-8")
@@ -64,14 +97,19 @@ def main():
         sys.exit(f"drift: no {clones_path}; write it as {{\"<repos key>\": \"~/path/to/clone\"}}")
     clones = {k: os.path.expanduser(v) for k, v in json.load(open(clones_path, encoding="utf-8")).items()}
 
-    # every cited path, with the slice that cites it
-    cites = defaultdict(list)
+    # every cited path, with the slice that cites it, and each box's parent
+    cites, parent = defaultdict(list), {}
+    skeleton = os.path.join(a.map_dir, "skeleton.json")
+    for n in (json.load(open(skeleton, encoding="utf-8")).get("nodes", []) if os.path.exists(skeleton) else []):
+        parent[n["id"]] = n.get("parent")
     for part in sorted(glob.glob(os.path.join(a.map_dir, "parts", "*.json"))):
         area = json.load(open(part, encoding="utf-8")).get("area", os.path.basename(part))
         for n in json.load(open(part, encoding="utf-8"))["nodes"]:
+            parent[n["id"]] = n.get("parent")
             for spec in n.get("paths") or []:
                 f, rng = cited(spec)
                 cites[f].append((n["id"], area, rng))
+    feats = features_by_box(a.map_dir)
 
     report, drifted = {"repos": []}, False
     for r in cfg.get("repos", []):
@@ -109,6 +147,8 @@ def main():
                     rep["areas"][area].append({"id": node, "reason": "cited lines changed" if hit else "file changed",
                                                "path": o})
         drifted |= bool(log)
+        if feats[0]:
+            rep["features"] = features_touched([it for items in rep["areas"].values() for it in items], parent, *feats)
         report["repos"].append(rep)
         affected = sum(len(v) for v in rep["areas"].values())
         print(f"\n== {r.get('name') or r['key']}: mapped {rep['mapped']}, now {rep['head']}, {len(log)} commit(s) since")
@@ -124,6 +164,10 @@ def main():
         for area, items in sorted(rep["areas"].items(), key=lambda kv: -len(kv[1])):
             strong = sum(1 for it in items if it["reason"] != "file changed")
             print(f"   area {area}: {len(items)} box(es), {strong} needing a re-read")
+        if rep.get("features"):
+            top = list(rep["features"].values())[:6]
+            print(f"   features touched: {len(rep['features'])} ("
+                  + ", ".join(f"{t['name']} {t['boxes']}" for t in top) + (", ..." if len(rep["features"]) > 6 else "") + ")")
         if rep["uncovered"]:
             top = sorted(rep["uncovered"].items(), key=lambda kv: -kv[1])[:6]
             print("   new files no box cites: " + ", ".join(f"{d} ({c})" for d, c in top))

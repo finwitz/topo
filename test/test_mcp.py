@@ -74,8 +74,8 @@ class Server(unittest.TestCase):
         r = session([("no_such_tool", {})], self.maps)
         self.assertEqual(r[0]["result"]["serverInfo"]["name"], "topo")
         tools = {t["name"]: t for t in r[1]["result"]["tools"]}
-        self.assertEqual(sorted(tools), ["topo_analysis", "topo_box", "topo_connections", "topo_find", "topo_flow",
-                                         "topo_maps", "topo_owner"])
+        self.assertEqual(sorted(tools), ["topo_analysis", "topo_box", "topo_connections", "topo_features", "topo_find",
+                                         "topo_flow", "topo_maps", "topo_owner"])
         self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools.values()))
         self.assertIn("error", r[2])
         self.assertNotIn(1, [k for k in r if "error" in r[k] and k != 2])
@@ -117,6 +117,66 @@ class Server(unittest.TestCase):
         # the server built the map's data on first use, without touching its page
         self.assertTrue(os.path.exists(os.path.join(self.map, "topo-data.json")))
         self.assertFalse(os.path.exists(os.path.join(self.map, "dist")))
+
+    def test_the_features_view_in_every_answer(self):
+        # no Features view yet: the tool says so, and the box answers carry no features
+        # (Topo's own example map is served too, so the calls that name no box name the map)
+        r = session([("topo_features", {"map": "shop"}), ("topo_box", {"id": "f:src/orders.py#place_order"})], self.maps)
+        msg, err = answer(r[2])
+        self.assertTrue(err)
+        self.assertIn("has no Features view", msg)
+        self.assertNotIn("features", answer(r[3])[0])
+        # features.json added after the map was built: the server builds the map's data again
+        feats = Path(self.map, "features.json")
+        feats.write_text(json.dumps({"features": [
+            {"id": "feat.orders", "name": "Orders", "summary": "Ordering."},
+            {"id": "feat.orders.buy", "parent": "feat.orders", "name": "Buying", "summary": "Place an order and pay.",
+             "entry": ["f:src/orders.py#place_order"], "boxes": ["f:src/pay.py#charge"], "flows": ["flow.core.buy"]},
+            {"id": "feat.orders.history", "parent": "feat.orders", "name": "Order history", "summary": "See past orders.",
+             "boxes": ["f:src/orders.py"]}],
+            "reference": {"name": "Roadmap", "items": [
+                {"text": "Buying", "state": "matched", "feature": "feat.orders.buy"},
+                {"text": "Wishlists", "state": "not found", "searched": ["wishlist"]}]}}), encoding="utf-8")
+        later = os.path.getmtime(Path(self.map, "topo-data.json")) + 5
+        os.utime(feats, (later, later))
+        r = session([
+            ("topo_maps", {}),
+            ("topo_box", {"id": "f:src/orders.py#place_order"}),
+            ("topo_box", {"id": "app:shop"}),
+            ("topo_owner", {"path": "src/orders.py:15"}),
+            ("topo_features", {"map": "shop"}),
+            ("topo_features", {"id": "feat.orders.buy"}),                 # the only map with that feature
+            ("topo_features", {"query": "past orders", "map": "shop"}),
+            ("topo_features", {"id": "feat.orders.nope", "map": "shop"}),
+        ], self.maps)
+        maps, _ = answer(r[2])
+        shop = next(x for x in maps["maps"] if x["map"] == "shop")
+        self.assertEqual(shop["features_view"], {"areas": 1, "features": 2, "reference": "Roadmap"})
+        # a box names the features that cite it, then those citing a box it sits in
+        box, _ = answer(r[3])
+        self.assertEqual([(f["id"], f["cites"]) for f in box["features"]],
+                         [("feat.orders.buy", "this box"), ("feat.orders.history", "a box it sits in")])
+        self.assertEqual((box["features"][0]["status"], box["features"][0]["in"]), ("built", "Orders"))
+        self.assertEqual(box["features"][1]["via"]["id"], "f:src/orders.py")
+        # a box higher up names the features citing boxes inside it, the most boxes first
+        app, _ = answer(r[4])
+        self.assertEqual([(f["id"], f["cites"]) for f in app["features"]],
+                         [("feat.orders.buy", "2 boxes inside it"), ("feat.orders.history", "1 box inside it")])
+        owner, _ = answer(r[5])
+        self.assertEqual([f["id"] for f in owner["owners"][0]["features"]], ["feat.orders.buy", "feat.orders.history"])
+        tree, _ = answer(r[6])
+        self.assertEqual(tree["counts"], {"areas": 1, "features": 2, "built": 2, "partial": 0, "docs": 0})
+        self.assertEqual([f["id"] for f in tree["areas"][0]["features"]], ["feat.orders.buy", "feat.orders.history"])
+        self.assertEqual(tree["reference"]["score"], {"matched": 1, "not found": 1, "check": 0, "out of scope": 0})
+        one, _ = answer(r[7])
+        self.assertEqual((one["in"], [b["id"] for b in one["entry"]], one["flows"]),
+                         ("Orders", ["f:src/orders.py#place_order"], [{"id": "flow.core.buy", "name": "A shopper buys"}]))
+        self.assertEqual(one["reference_items"], [{"text": "Buying", "state": "matched"}])
+        found, _ = answer(r[8])
+        self.assertEqual([f["id"] for f in found["features"]], ["feat.orders.history"])
+        msg, err = answer(r[9])
+        self.assertTrue(err)
+        self.assertIn("close: feat.orders", msg)
 
     def test_which_map_when_there_are_several(self):
         other = os.path.join(self.maps, "other")

@@ -115,7 +115,11 @@ each checked in the code.
 - On a phone, an outline list in place of the tree.
 - Export as SVG (shares the work with issue #6).
 
-Later: the map server gains `topo_features` (the tree, or the feature a file belongs to).
+The map server reads the view too: `topo_owner` and `topo_box` name the features a box builds (those
+citing it, then those citing a box it sits in, then those citing boxes inside it), and
+`topo_features` gives the tree, one feature, or the reference list's score. A refresh keeps it
+current: `drift.py` names the features whose boxes changed, and `finish.py` checks `features.json`
+against the refreshed map.
 
 ## Relation to capabilities
 

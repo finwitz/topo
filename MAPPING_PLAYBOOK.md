@@ -182,6 +182,13 @@ The check re-runs the agent's search terms for every item it marked "not found",
 becomes "check by hand"; read both kinds in the code before the map goes anywhere. The list stays in
 the map folder. The design is in `docs/features-view.md`.
 
+The tree goes wherever the map is read. The map server's `topo_owner` and `topo_box` name the
+features a box builds (a feature owns the boxes it cites and everything inside them), and
+`topo_features` reads the tree and the list's score. On a refresh, `drift.py` names the features
+whose boxes changed, and `finish.py` checks `features.json` against the refreshed map again: re-point
+or drop cited boxes that went away, give new endpoints and flows a feature, and read again the items
+the search now finds (the `refresh` skill, step 7).
+
 ## 7. Test, then publish
 
 ```
@@ -249,9 +256,10 @@ or the overlay: the first undoes the anonymization and the other two quote the o
 A map is a snapshot of each repository at its mapped commit. `python3 -I pipeline/drift.py <map>`
 diffs every mapped commit against the clone's head and lists the boxes whose cited lines changed,
 moved or deleted files, and new folders no box covers, grouped by area, so only those areas' agents
-run again (the `refresh` skill walks through it). Then set each repository's `commit` in the
-private config to the head you mapped. Read the integration-contracts section of the new analysis: a
-refresh is when a broken contract shows up.
+run again (the `refresh` skill walks through it). On a map with a Features view it also lists the
+features those boxes build, so `features.json` is brought in line in the same refresh. Then set each
+repository's `commit` in the private config to the head you mapped. Read the integration-contracts
+section of the new analysis: a refresh is when a broken contract shows up.
 
 To run this on a schedule, keep a fetch-only mirror of each repository (never the working clones) and
 run `drift.py` against the mirrors weekly; the report opens with the areas to re-map.
