@@ -42,6 +42,14 @@ class Repo:
 
 
 class Tools(unittest.TestCase):
+    def test_mapping_help_percentages(self):
+        for name, expected in (("finish.py", "98% or more"), ("depthcheck.py", "80% or more")):
+            with self.subTest(tool=name):
+                result = tool(name, "--help")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
+                self.assertNotIn("%%", result.stdout)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.t = self.tmp.name
@@ -117,6 +125,50 @@ class Tools(unittest.TestCase):
         r = tool("drift.py", self.map, "--fail-on-drift")
         self.assertEqual(r.returncode, 0)
         self.assertIn("no drift", r.stdout)
+
+    def test_routes_spring(self):
+        self.repo.write("src/Shop.java", '''@RequestMapping("/api/")
+class Shop {
+    @GetMapping(path = "/users/{id}", produces = "application/json")
+    @Deprecated
+    public User find(@PathVariable int id) { return null; }
+    @RequestMapping(
+        value = {"new", "/copy"}, method = {RequestMethod.POST, RequestMethod.PUT})
+    void save() {}
+    // @DeleteMapping("/wrong")
+    String example = "@GetMapping";
+    @GetMapping(BASE + "/dynamic")
+    void dynamic() {}
+}
+class Health {
+    @RequestMapping("/health")
+    void check() {}
+}
+''')
+        self.repo.write("src/Orders.kt", '''@RequestMapping(path = ["/orders", "/items"])
+class Orders {
+    @PostMapping
+    fun add() = Unit
+    @PatchMapping("/{id}")
+    fun change() = Unit
+    /* @GetMapping("/ignored") */
+    @DeleteMapping(value = "/{id}")
+    fun remove() = Unit
+}
+''')
+        self.repo.write("src/test/Skip.java", 'class Skip { @GetMapping("/test") void test() {} }')
+        self.repo.commit()
+        out = os.path.join(self.t, "spring.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
+        expected = [["GET", "/api/users/{id}", "src/Shop.java:5"], ["ANY", "/health", "src/Shop.java:16"]]
+        expected += [[verb, "/api/" + path, "src/Shop.java:8"]
+                     for verb in ("POST", "PUT") for path in ("new", "copy")]
+        for prefix in ("/orders", "/items"):
+            expected.extend([["POST", prefix, "src/Orders.kt:4"], ["PATCH", prefix + "/{id}", "src/Orders.kt:6"],
+                             ["DELETE", prefix + "/{id}", "src/Orders.kt:9"]])
+        self.assertCountEqual(rows, expected)
 
     def test_routes_laravel_web_group(self):
         path = "app/Http/routes.php"
@@ -1155,6 +1207,48 @@ class Tokens(unittest.TestCase):
 class Skim(unittest.TestCase):
     """skim.py on TypeScript: doc comments, documented exports and relative imports, into a slice that
     validates against the files and builds."""
+
+    def test_skim_go(self):
+        with tempfile.TemporaryDirectory() as t:
+            repo = Repo(os.path.join(t, "app"))
+            repo.write("go.mod", "module example.org/shop\n")
+            repo.write("main.go", '// Package main runs the shop.\npackage main\nimport (\n'
+                       '    s "example.org/shop/store"\n    _ "example.org/shop/other"\n    "fmt"\n)\n'
+                       '// Start opens the store.\nfunc Start() { fmt.Println(s.Open()) }\n'
+                       'var sample = `\n// Fake is an example.\nfunc Fake() {}\n`\n')
+            repo.write("store/doc.go", "/* Package store keeps orders. */\npackage store\n")
+            repo.write("store/data.go", "package store\n// Order holds an item.\ntype Order struct {}\n"
+                       "// Open returns an order.\nfunc Open() Order { return Order{} }\n"
+                       "// Save writes an order.\nfunc (o *Order) Save() {}\n"
+                       "type (\n    // ID identifies an order.\n    ID int\n)\n"
+                       "// hidden is internal.\nfunc hidden() {}\nfunc Missing() {}\n"
+                       "// Detached is not documentation.\n\nfunc Detached() {}\n")
+            repo.write("store/data_test.go", "package store\n")
+            repo.write("vendor/lib/lib.go", "package lib\n")
+            repo.write("other/go.mod", "module example.org/shop/other\n")
+            repo.write("other/lib.go", "package other\n")
+            repo.commit()
+            m = Path(t, "map")
+            (m / "parts").mkdir(parents=True)
+            (m / "topo.config.json").write_text(json.dumps({
+                "title": "Shop", "regions": [{"id": "app:shop", "rect": [0, 0, 100, 100]}]}), encoding="utf-8")
+            (m / "skeleton.json").write_text(json.dumps({"nodes": [
+                {"id": "app:shop", "name": "Shop", "kind": "app", "summary": "The shop."}]}), encoding="utf-8")
+            out = m / "parts" / "shop.json"
+            r = tool("skim.py", repo.root, ".", "--parent", "app:shop", "--id-prefix", "shop", "--out", out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(out.read_text(encoding="utf-8"))
+            by = {n["id"]: n for n in data["nodes"] if n["id"].startswith("f:")}
+            self.assertEqual(set(by), {"f:main.go", "f:main.go#Start", "f:store/doc.go", "f:other/lib.go",
+                                       "f:store/data.go", "f:store/data.go#Open", "f:store/data.go#Order",
+                                       "f:store/data.go#ID", "f:store/data.go#Order.Save"})
+            self.assertEqual(by["f:store/doc.go"]["summary"], "Package store keeps orders.")
+            self.assertEqual(by["f:store/data.go#Open"]["signature"], "func Open() Order")
+            self.assertEqual(by["f:store/data.go#Order"]["paths"], ["store/data.go:3"])
+            self.assertEqual(data["edges"], [{"from": "f:main.go", "to": "f:store/doc.go", "kind": "calls",
+                                              "label": "imports", "evidence": "main.go:4"}])
+            for r in (tool("validate.py", m, "--repo", repo.root), tool("build.py", m, "--out", m / "index.html")):
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_a_skimmed_typescript_folder_validates_and_builds(self):
         with tempfile.TemporaryDirectory() as t:

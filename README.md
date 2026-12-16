@@ -278,6 +278,13 @@ is how it knows under Codex), else the folder the client started it in. It needs
    an engine, the hosting platform or a person (Unity running `Update`, a user's click) don't count as
    coupling; the analysis says how many it left out.
 
+`routes.py` reads Spring controllers in Java and Kotlin. It combines literal class and method
+paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
+
+`skim.py` reads Go package comments and documented exported functions, methods and types.
+It follows imports within the same Go module using the nearest `go.mod`, skipping `vendor/`
+and `_test.go` files.
+
 For Laravel applications using `app/Http/routes.php`, `routes.py` reads literal paths on direct
 `Route` calls inside and outside middleware groups. It skips computed paths and prefixed groups.
 
