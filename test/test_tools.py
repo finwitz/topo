@@ -442,6 +442,38 @@ class Tools(unittest.TestCase):
 class DepthCheck(unittest.TestCase):
     """depthcheck.py: the public definitions a map is expected to box, in each language it reads."""
 
+    def test_php_public_definitions(self):
+        sys.path.insert(0, PIPE)
+        import depthcheck
+        with tempfile.TemporaryDirectory() as t:
+            files = {
+                "src/Cart.php": "<?php\nnamespace Shop;\nfinal class Cart {\n"
+                                "    public function total() {}\n"
+                                "    function clear() {}\n"
+                                "    public static function make() {}\n"
+                                "    private function secret() {}\n"
+                                "    protected function internal() {}\n"
+                                "    public function __construct() {}\n"
+                                "}\nfunction checkout() {}\n",
+                "src/Types.php": "<?php\ninterface Store {\n    function load();\n}\n"
+                                 "trait Shared {\n    public function save() {}\n}\n"
+                                 "enum State: string {\n    case Ready = 'ready';\n"
+                                 "    public function label() {}\n}\n",
+                "tests/Example.php": "<?php\nfunction fake() {}\n",
+            }
+            for name, content in files.items():
+                path = Path(t, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            defs = depthcheck.public_defs(t)
+            self.assertEqual(defs, {
+                "src/Cart.php": ["Cart", "Cart.total", "Cart.clear", "Cart.make", "checkout"],
+                "src/Types.php": ["Store", "Store.load", "Shared", "Shared.save", "State", "State.label"],
+            })
+            have = depthcheck.boxed(["f:src/Cart.php#Cart.total"])
+            self.assertTrue(depthcheck.has_box("Cart.total", have["src/Cart.php"]))
+            self.assertFalse(depthcheck.has_box("Cart.clear", have["src/Cart.php"]))
+
     def test_public_definitions_by_language(self):
         sys.path.insert(0, PIPE)
         import depthcheck

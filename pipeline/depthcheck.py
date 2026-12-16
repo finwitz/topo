@@ -41,7 +41,7 @@ Go (exported names, and the exported methods of exported types), JavaScript and 
 and the public methods of exported classes), Java, Kotlin and C# (public types, and the public methods
 of public classes and interfaces, not constructors, nor in Unity scripts the methods the engine calls by
 name such as Update and OnTriggerEnter2D), Rust (pub items), Swift and Ruby (top-level
-types). Other languages are not counted.
+types), and PHP (named types, functions and public methods). Other languages are not counted.
 """
 import argparse
 import ast
@@ -100,6 +100,8 @@ EXPORTS = {
         r"^(?!private|internal)(?:(?:public|data|sealed|abstract|open|enum)\s+)*(?:class|interface|object|fun)\s+(\w+)", re.M),
     ("swift",): re.compile(r"^(?:public|open)\s+(?:final\s+)?(?:class|struct|enum|protocol|func)\s+(\w+)", re.M),
     ("rb",): re.compile(r"^(?:class|module)\s+([A-Z]\w*)", re.M),
+    ("php",): re.compile(
+        r"^[ \t]*(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum|function)\s+&?\s*(\w+)", re.M),
 }
 
 
@@ -128,6 +130,8 @@ CLASSES = {
     ("cs",): ("cs", re.compile(
         r"^[ \t]*public\s+(?:(?:static|abstract|sealed|partial|readonly|unsafe|new)\s+)*"
         r"(class|interface|struct|record(?:\s+class|\s+struct)?)\s+(\w+)", re.M)),
+    ("php",): ("php", re.compile(
+        r"^[ \t]*(?:(?:abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+(\w+)", re.M)),
     ("kt", "kts"): ("kt", re.compile(
         r"^(?!private|internal)(?:(?:public|data|sealed|abstract|open|enum|inner|value|annotation)\s+)*"
         r"(class|interface|object)\s+(\w+)", re.M)),
@@ -146,10 +150,14 @@ MEMBERS = {
     "kt": re.compile(MEMBER_START + r"(?:@[\w.:]+(?:\([^)\n]*\))?\s+)*(?P<mods>(?:[a-z]+\s+)*)"
           r"fun\s+(?:<[^>\n]+>\s+)?(?:[\w.<>?]+\.)?(?P<name>\w+)\s*\(", re.M),
 }
+MEMBERS["php"] = re.compile(MEMBER_START +
+    r"(?P<mods>(?:(?:public|private|protected|static|abstract|final)\s+)*)"
+    r"function\s+&?\s*(?P<name>\w+)\s*\(", re.M)
 MEMBERS["cs"] = MEMBERS["java"]
 HIDDEN = {"ts": {"private", "protected"}, "kt": {"private", "protected", "internal"},
           "java": {"private", "protected", "internal", "delegate"}}
 HIDDEN["cs"] = HIDDEN["java"]
+HIDDEN["php"] = {"private", "protected"}
 NOT_METHODS = {"constructor", "if", "for", "while", "switch", "catch", "return", "new", "throw", "else", "using",
                "lock", "foreach", "function", "super", "this"}
 # comments and string literals, blanked so that a brace or a parenthesis inside one changes nothing
@@ -202,7 +210,7 @@ def own_members(body):
 
 def class_methods(ext, text):
     """{Class: [Class.method, ...]} for the exported classes of a TypeScript, JavaScript, Java, C# or
-    Kotlin file: the public methods each declares itself (not constructors, not inherited ones)."""
+    Kotlin or PHP file: the public methods each declares itself (not constructors, not inherited ones)."""
     lang, header = next((v for exts, v in CLASSES.items() if ext in exts), (None, None))
     if not lang:
         return {}
@@ -216,7 +224,9 @@ def class_methods(ext, text):
         names = []
         for mm in MEMBERS[lang].finditer(own_members(code[span[0] + 1:span[1]])):
             mods, name = set(mm.group("mods").split()), mm.group("name")
-            if name == cls or name in NOT_METHODS or name.startswith("_") or mods & HIDDEN[lang]:
+            if (name == cls or name in NOT_METHODS or mods & HIDDEN[lang]
+                    or (lang == "php" and name.lower() in {"__construct", "__destruct"})
+                    or (lang != "php" and name.startswith("_"))):
                 continue
             if lang in ("java", "cs") and "public" not in mods and not interface:
                 continue
@@ -224,6 +234,24 @@ def class_methods(ext, text):
         if names:
             out[cls] = list(dict.fromkeys(names))
     return out
+
+
+def php_code(text):
+    """Blank comments, strings and class bodies before counting top-level PHP declarations.
+
+    Keep namespace blocks transparent; named functions inside methods are not top-level exports.
+    This is a source scan, not a PHP parser.
+    """
+    code = blank(re.sub(r"(?m)^[ \t]*#(?!\[)[^\n]*", "", text))
+    header = CLASSES[("php",)][1]
+    chars = list(code)
+    for match in header.finditer(code):
+        span = class_body(code, match.end())
+        if span:
+            for i in range(span[0] + 1, span[1]):
+                if chars[i] != "\n":
+                    chars[i] = " "
+    return "".join(chars)
 
 
 def regex_defs(rx, text):
@@ -280,7 +308,8 @@ def public_defs(checkout, skip=()):
             if ext == "py":
                 names = python_defs(text)
             else:
-                names, methods = regex_defs(rx, text), class_methods(ext, text)
+                names = regex_defs(rx, php_code(text) if ext == "php" else text)
+                methods = class_methods(ext, text)
                 names = [x for n in names for x in [n] + methods.pop(n, [])] + [x for v in methods.values() for x in v]
                 if ext == "cs" and "UnityEngine" in text:
                     names = [n for n in names if "." not in n or n.rsplit(".", 1)[-1] not in UNITY_MESSAGES]
