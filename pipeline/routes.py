@@ -7,7 +7,8 @@ every other area, or another application, that calls it uses the same `ep:<servi
 id. It also makes the routes that callers use but no server declares stand out at merge.
 
 Reads FastAPI (APIRouter prefixes, include_router prefixes, and @router.api_route), Flask (@app.route with methods),
-Express-style JavaScript or TypeScript (router.get('/path', ...)), Go (net/http Handle and
+Express-style JavaScript or TypeScript (literal .use prefixes for same-file routers and default
+imports or CommonJS requires of local router modules; dynamic mounts are not followed), Go (net/http Handle and
 HandleFunc with Go 1.22 "METHOD /path" patterns, gorilla/mux .Methods(...) on the same line, Gin/Echo
 groups, and chi Route blocks and same-package Mount function calls (`r.Mount("/api", apiRouter())`;
 qualified calls like `admin.NewRouter()`, method calls like `h.Routes()`, and router variables
@@ -35,7 +36,12 @@ PY_ROUTE = re.compile(r'@(\w+)\.(?:route|api_route)\(\s*[rf]?["\']([^"\']*)["\']
 PY_ROUTER = re.compile(r'(\w+)\s*=\s*(?:APIRouter|Blueprint)\(([^)]*)\)', re.S)
 PY_PREFIX = re.compile(r'(?:prefix|url_prefix)\s*=\s*["\']([^"\']*)["\']')
 PY_INCLUDE = re.compile(r'include_router\(\s*([\w.]+)(?:\s*,[^)]*?prefix\s*=\s*["\']([^"\']*)["\'])?')
-JS_ROUTE = re.compile(r'\b(?:router|app|server|api)\.(get|post|put|patch|delete)\(\s*[`"\']([^`"\']+)[`"\']')
+JS_ROUTE = re.compile(r'\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete)\(\s*([\x60"\'])(/[^\x60"\']*)\3')
+JS_MOUNT = re.compile(r'\b([A-Za-z_$][\w$]*)\.use\(\s*([\x60"\'])(/[^\x60"\']*)\2\s*,\s*([A-Za-z_$][\w$]*)\s*\)')
+JS_ROUTER = re.compile(r'\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\w+\.)?Router\(\s*\)')
+JS_IMPORT = re.compile(r'\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+["\'](\.[^"\']+)["\']')
+JS_REQUIRE = re.compile(r'\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\(\s*["\'](\.[^"\']+)["\']\s*\)')
+JS_EXPORT = re.compile(r'\b(?:export\s+default|module\.exports\s*=)\s+([A-Za-z_$][\w$]*)\b')
 GO_GROUP = re.compile(r'\b(\w+)\s*:?=\s*(\w+)\.Group\(\s*["`]([^"`]*)["`]')
 GO_CHI_ROUTE = re.compile(r'\b(\w+)\.Route\(\s*["`]([^"`]*)["`]\s*,\s*func\(\s*(\w+)\b')
 GO_CHI_MOUNT = re.compile(r'\b(\w+)\.Mount\(\s*["`]([^"`]*)["`]\s*,\s*([A-Za-z_]\w*)\b(?!\.)(?:\(\))?')
@@ -451,6 +457,53 @@ def walk(root, exts):
                 yield p
 
 
+def _collect_express(checkout, files):
+    texts = {}
+    for f in files:
+        with open(f, encoding="utf-8", errors="replace") as stream:
+            texts[os.path.normpath(f)] = stream.read()
+    routers = {f: set(JS_ROUTER.findall(text)) for f, text in texts.items()}
+    imports = {}
+    for f, text in texts.items():
+        for name, spec in JS_IMPORT.findall(text) + JS_REQUIRE.findall(text):
+            path = os.path.normpath(os.path.join(os.path.dirname(f), spec))
+            candidates = [path] + [path + ext for ext in (".js", ".mjs", ".ts")]
+            candidates += [os.path.join(path, "index" + ext) for ext in (".js", ".mjs", ".ts")]
+            target = next((p for p in candidates if p in texts), None)
+            if target:
+                exported = JS_EXPORT.search(texts[target])
+                if exported and exported.group(1) in routers[target]:
+                    imports[(f, name)] = (target, exported.group(1))
+    incoming = {}
+    for f, text in texts.items():
+        for parent, _, prefix, name in JS_MOUNT.findall(text):
+            target = imports.get((f, name))
+            if target is None and name in routers[f]:
+                target = (f, name)
+            if target and target != (f, parent):
+                incoming.setdefault(target, []).append(((f, parent), prefix))
+
+    def prefixes(key, visiting=frozenset()):
+        if key in visiting:
+            return []
+        if key not in incoming:
+            return [""]
+        return [_join_path(p, mount) for parent, mount in incoming[key]
+                for p in prefixes(parent, visiting | {key})]
+
+    rows = []
+    for f, text in texts.items():
+        rel = os.path.relpath(f, checkout).replace(os.sep, "/")
+        for m in JS_ROUTE.finditer(text):
+            var, method, _, path = m.groups()
+            if var not in {"router", "app", "server", "api"} and var not in routers[f]:
+                continue
+            for prefix in prefixes((f, var)):
+                rows.append((method.upper(), _join_path(prefix, path),
+                             f"{rel}:{text.count(chr(10), 0, m.start()) + 1}"))
+    return rows
+
+
 def collect(checkout, folder="."):
     """[(METHOD, path, "file:line")] for every route declared under checkout/folder, sorted by path."""
     base = os.path.join(checkout, folder)
@@ -481,12 +534,7 @@ def collect(checkout, folder="."):
             for method in re.findall(r'["\'](\w+)["\']', methods or "'GET'"):
                 rows.append((method.upper(), (included.get(module, "") + prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
     rows.extend(_collect_django(checkout, py))
-    for f in sorted(walk(base, (".js", ".mjs", ".ts"))):
-        text = open(f, encoding="utf-8", errors="replace").read()
-        rel = os.path.relpath(f, checkout).replace(os.sep, "/")
-        for m in JS_ROUTE.finditer(text):
-            if m.group(2).startswith("/"):
-                rows.append((m.group(1).upper(), m.group(2), f"{rel}:{text.count(chr(10), 0, m.start()) + 1}"))
+    rows.extend(_collect_express(checkout, sorted(walk(base, (".js", ".mjs", ".ts")))))
     go_func_rows = {}
     go_mounts = []
     for f in sorted(walk(base, (".go",))):

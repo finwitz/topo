@@ -133,6 +133,43 @@ class Tools(unittest.TestCase):
         self.assertIn(["GET", "/v1/items/{key}/meta", "app/api/items.py:5"], rows)
         self.assertIn(["POST", "/v1/items/{key}/meta", "app/api/items.py:5"], rows)
 
+    def test_routes_express_mounted_routers(self):
+        self.repo.write("web/main.ts", "import users from './users';\n"
+                        "const local = express.Router();\n"
+                        "app.use('/api', users);\n"
+                        "app.use('/v2', users);\n"
+                        "app.use('/local', local);\n"
+                        "local.post('/items', handler);\n"
+                        "app.get('/health', handler);\n")
+        self.repo.write("web/users.ts", "const router = express.Router();\n"
+                        "router.get('/users', handler);\n"
+                        "export default router;\n")
+        self.repo.write("web/other.js", "const router = express.Router();\n"
+                        "router.get('/other', handler);\n")
+        out = os.path.join(self.t, "express.json")
+        r = tool("routes.py", self.repo.root, "web", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertEqual(rows, [
+            ["GET", "/api/users", "web/users.ts:2"],
+            ["GET", "/health", "web/main.ts:7"],
+            ["POST", "/local/items", "web/main.ts:6"],
+            ["GET", "/other", "web/other.js:2"],
+            ["GET", "/v2/users", "web/users.ts:2"],
+        ])
+
+    def test_routes_express_commonjs_mount(self):
+        self.repo.write("web/main.js", "const api = require('./api');\n"
+                        "app.use('/api', api);\n")
+        self.repo.write("web/api/index.js", "const router = express.Router();\n"
+                        "router.get('/status', handler);\n"
+                        "module.exports = router;\n")
+        out = os.path.join(self.t, "express.json")
+        r = tool("routes.py", self.repo.root, "web", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")),
+                         [["GET", "/api/status", "web/api/index.js:2"]])
+
     def test_routes_django_urlconfs(self):
         self.repo.write("web/mysite/urls.py",
                         "from django.urls import include, path\n"
