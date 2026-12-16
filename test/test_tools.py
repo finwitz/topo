@@ -1124,6 +1124,48 @@ class Skim(unittest.TestCase):
     """skim.py on TypeScript: doc comments, documented exports and relative imports, into a slice that
     validates against the files and builds."""
 
+    def test_skim_go(self):
+        with tempfile.TemporaryDirectory() as t:
+            repo = Repo(os.path.join(t, "app"))
+            repo.write("go.mod", "module example.org/shop\n")
+            repo.write("main.go", '// Package main runs the shop.\npackage main\nimport (\n'
+                       '    s "example.org/shop/store"\n    _ "example.org/shop/other"\n    "fmt"\n)\n'
+                       '// Start opens the store.\nfunc Start() { fmt.Println(s.Open()) }\n'
+                       'var sample = `\n// Fake is an example.\nfunc Fake() {}\n`\n')
+            repo.write("store/doc.go", "/* Package store keeps orders. */\npackage store\n")
+            repo.write("store/data.go", "package store\n// Order holds an item.\ntype Order struct {}\n"
+                       "// Open returns an order.\nfunc Open() Order { return Order{} }\n"
+                       "// Save writes an order.\nfunc (o *Order) Save() {}\n"
+                       "type (\n    // ID identifies an order.\n    ID int\n)\n"
+                       "// hidden is internal.\nfunc hidden() {}\nfunc Missing() {}\n"
+                       "// Detached is not documentation.\n\nfunc Detached() {}\n")
+            repo.write("store/data_test.go", "package store\n")
+            repo.write("vendor/lib/lib.go", "package lib\n")
+            repo.write("other/go.mod", "module example.org/shop/other\n")
+            repo.write("other/lib.go", "package other\n")
+            repo.commit()
+            m = Path(t, "map")
+            (m / "parts").mkdir(parents=True)
+            (m / "topo.config.json").write_text(json.dumps({
+                "title": "Shop", "regions": [{"id": "app:shop", "rect": [0, 0, 100, 100]}]}), encoding="utf-8")
+            (m / "skeleton.json").write_text(json.dumps({"nodes": [
+                {"id": "app:shop", "name": "Shop", "kind": "app", "summary": "The shop."}]}), encoding="utf-8")
+            out = m / "parts" / "shop.json"
+            r = tool("skim.py", repo.root, ".", "--parent", "app:shop", "--id-prefix", "shop", "--out", out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(out.read_text(encoding="utf-8"))
+            by = {n["id"]: n for n in data["nodes"] if n["id"].startswith("f:")}
+            self.assertEqual(set(by), {"f:main.go", "f:main.go#Start", "f:store/doc.go", "f:other/lib.go",
+                                       "f:store/data.go", "f:store/data.go#Open", "f:store/data.go#Order",
+                                       "f:store/data.go#ID", "f:store/data.go#Order.Save"})
+            self.assertEqual(by["f:store/doc.go"]["summary"], "Package store keeps orders.")
+            self.assertEqual(by["f:store/data.go#Open"]["signature"], "func Open() Order")
+            self.assertEqual(by["f:store/data.go#Order"]["paths"], ["store/data.go:3"])
+            self.assertEqual(data["edges"], [{"from": "f:main.go", "to": "f:store/doc.go", "kind": "calls",
+                                              "label": "imports", "evidence": "main.go:4"}])
+            for r in (tool("validate.py", m, "--repo", repo.root), tool("build.py", m, "--out", m / "index.html")):
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_a_skimmed_typescript_folder_validates_and_builds(self):
         with tempfile.TemporaryDirectory() as t:
             files = {
