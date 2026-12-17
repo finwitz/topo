@@ -5,7 +5,8 @@ usage: python3 -I pipeline/checkout.py MAP_DIR --out DIR [--clones FILE] [--at m
 A map that holds several repositories cites paths with each repository's folder in front
 (repos[].prefix in topo.config.json). This extracts each repository with `git archive` into one
 folder: committed files only, so uncommitted work in a clone never reaches the map, and the clone is
-not touched. The files are made read-only; the folders are not, so the checkout can be deleted.
+not touched. Symbolic and hard links are left out, so no tool reads a file outside the snapshot
+through one. The files are made read-only; the folders are not, so the checkout can be deleted.
 --at mapped (the default) uses the commit each repo was mapped at, which is what `validate.py --repo`
 checks against; --at head uses each clone's HEAD, for re-mapping.
 
@@ -60,12 +61,25 @@ def main():
             continue
         dest = os.path.join(a.out, (r.get("prefix") or "").rstrip("/"))
         os.makedirs(dest, exist_ok=True)
-        data = git(clone, "archive", ref, binary=True)
-        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-            tar.extractall(dest, filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(dest)
+        extract(git(clone, "archive", ref, binary=True), dest)
         print(f"  {r['key']:24} {git(clone, 'rev-parse', '--short', ref)} -> {dest}")
     read_only(a.out)
     print(f"checkout ready: {a.out}")
+
+
+def extract(data, dest):
+    """Unpack a `git archive` tar into dest: regular files and folders inside it, nothing else.
+    A link in the repository could point anywhere on this machine, so links are never written; a file
+    one points at inside the repository is extracted in its own place. Python's "data" filter, where
+    it exists, checks the rest again."""
+    root = os.path.realpath(dest)
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        members = [m for m in tar.getmembers() if (m.isfile() or m.isdir()) and not os.path.isabs(m.name)
+                   and os.path.commonpath([root, os.path.realpath(os.path.join(root, m.name))]) == root]
+        if hasattr(tarfile, "data_filter"):
+            tar.extractall(dest, members=members, filter="data")
+        else:
+            tar.extractall(dest, members=members)
 
 
 def read_only(root):

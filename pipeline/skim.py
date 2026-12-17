@@ -27,8 +27,10 @@ MAX_SYMBOLS = 15
 SCRIPT_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 SKIP_DIRS = {"__pycache__", "tests", "node_modules", "__tests__", "__mocks__"}
 SCRIPT_TEST = re.compile(r"\.(test|spec|stories)\.\w+$|\.d\.[cm]?ts$|\.min\.js$")
-# comments, blanked when imports are read; strings are matched only so that a // inside one stays
-COMMENT_OR_STRING = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`', re.S)
+# comments, blanked when imports are read; strings are matched only so that a // inside one stays.
+# An unclosed comment or string runs to the end of its line or the file, as a compiler reads it, so
+# no input makes these scans quadratic.
+COMMENT_OR_STRING = re.compile(r'//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\\n])*"?|\'(?:\\.|[^\'\\\n])*\'?|`(?:\\.|[^`\\])*`?', re.S)
 LEADING = re.compile(r'\s*(?:#![^\n]*\n)?(?:\s*(?:"use [a-z]+"|\'use [a-z]+\');?)*')
 DIRECTIVE = re.compile(r"^/[/*]+!?\s*(?:eslint|@ts-|prettier|istanbul|c8\b|jshint|global\b|tslint|biome-|#region|"
                        r"<reference|@jsx|@flow|webpack)", re.I)   # comments for tools, not readers
@@ -183,8 +185,10 @@ def script_module(path, files):
     return script_doc(text), symbols, imports
 
 
-GO_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|`[^`]*`'
-                      r'|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+# An unclosed comment or string runs to the end of its line or the file, as a compiler reads it, so
+# no input makes these scans quadratic.
+GO_TOKEN = re.compile(r'//[^\n]*|/\*.*?(?:\*/|\Z)|`[^`]*`?'
+                      r'|"(?:\\.|[^"\\\n])*"?|\'(?:\\.|[^\'\\\n])*\'?', re.S)
 GO_DECL = re.compile(r"^(package|type|func)\s+(?:\(([^()]*)\)\s*)?(\w+)", re.M)
 
 
@@ -201,7 +205,7 @@ def go_file(path):
             if token.startswith("//go:") or token.startswith("//line "):
                 doc = ""
             docs[m.end()] = (text.rfind("\n", 0, m.start()) + 1, doc)
-        elif token[0] in ('"', '`'):
+        elif token[0] in ('"', '`') and len(token) > 1 and token[-1] == token[0]:
             literals[m.start()] = token[1:-1]
         return re.sub(r"[^\n]", " ", token)
 

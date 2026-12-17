@@ -154,7 +154,8 @@ than at standard in three large ones, while the tokens written grow with depth. 
 werkzeug's 623 public definitions.
 
 **What it touches.** Your repositories are read only: Topo maps committed files from `git archive`, so
-uncommitted work never reaches the map and nothing in your clone changes. Topo runs no service of its
+uncommitted work never reaches the map and nothing in your clone changes. The snapshot leaves out
+symbolic links, so no tool reads a file outside a repository through one. Topo runs no service of its
 own; the agents read your code through Claude Code, and the map stays on your machine.
 
 **Keeping it current.** `/topo:refresh` lists the boxes whose cited lines changed since the mapped
@@ -252,7 +253,8 @@ is how it knows under Codex), else the folder the client started it in. It needs
 
 1. **Check out** every repository from `git archive` at the commit you map, so uncommitted work never
    reaches the map and the clones are never touched (`pipeline/init.py` for a new map,
-   `pipeline/checkout.py` after that).
+   `pipeline/checkout.py` after that). Only files and folders are written: a symbolic link is left out,
+   as it could point anywhere on your machine.
 2. **Draw the skeleton**: one box per application, its subsystems and the outside services.
 3. **Split the code into areas** and write one brief per mapping agent (`pipeline/brief.py`), which
    catches files owned twice. A route declared in two areas' files (a root router that forwards to a

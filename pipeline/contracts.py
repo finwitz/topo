@@ -63,19 +63,20 @@ The contracts file:
 """
 import argparse
 import importlib.util
-import io
 import json
 import os
 import re
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 # loaded by path: python3 -I keeps the script's folder off sys.path
 _spec = importlib.util.spec_from_file_location("routes", os.path.join(os.path.dirname(os.path.abspath(__file__)), "routes.py"))
 routes = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(routes)
+_spec = importlib.util.spec_from_file_location("checkout", os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkout.py"))
+checkout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(checkout)
 
 CODE = (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".sh", ".bash")
 NAME = r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*"
@@ -118,9 +119,7 @@ def git(repo, *args, binary=False):
 def snapshot(repo, commit, dest, folder=""):
     """Extract `folder` of `repo` at `commit` into `dest`: committed files only, the repository untouched."""
     args = ["archive", commit] + (["--", folder] if folder.strip("/.") else [])
-    data = git(repo, *args, binary=True)
-    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-        tar.extractall(dest, filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(dest)
+    checkout.extract(git(repo, *args, binary=True), dest)
 
 
 # ---- paths

@@ -484,11 +484,13 @@ def _collect_django(checkout, files):
 
 
 def walk(root, exts):
+    """Source files under root. Linked files are skipped, as one can point outside the repository;
+    os.walk does not enter linked folders."""
     for d, dirs, files in os.walk(root):
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
         for f in files:
             p = os.path.join(d, f)
-            if f.endswith(exts) and not is_test(p):
+            if f.endswith(exts) and not os.path.islink(p) and not is_test(p):
                 yield p
 
 
@@ -539,8 +541,10 @@ def _collect_express(checkout, files):
     return rows
 
 
+# An unclosed comment or string runs to the end of its line or the file, as a compiler reads it, so
+# no input makes these scans quadratic.
 SPRING_TOKEN = re.compile(
-    r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
+    r'//[^\n]*|/\*.*?(?:\*/|\Z)|""".*?(?:"""|\Z)|"(?:\\.|[^"\\\n])*"?|\'(?:\\.|[^\'\\\n])*\'?'
     r'|@[\w.]+|\w+|[^\s]', re.S)
 SPRING_METHODS = {"GetMapping": "GET", "PostMapping": "POST", "PutMapping": "PUT",
                   "DeleteMapping": "DELETE", "PatchMapping": "PATCH"}
@@ -627,8 +631,9 @@ def _collect_spring(text, rel):
 
 
 # Consume strings and comments before looking for calls, so examples inside them are never routes.
+# An unclosed one runs to the end of the file, so no input makes the scan quadratic.
 PHP_TOKEN = re.compile(
-    r"""//[^\n]*|\#[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
+    r"""//[^\n]*|\#[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?"""
     r"""|[\w$\\]+|::|->|[^\s]""", re.S)
 LARAVEL_VERBS = {"get", "post", "put", "patch", "delete", "options", "any"}
 

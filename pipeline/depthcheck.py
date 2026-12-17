@@ -160,8 +160,10 @@ HIDDEN["cs"] = HIDDEN["java"]
 HIDDEN["php"] = {"private", "protected"}
 NOT_METHODS = {"constructor", "if", "for", "while", "switch", "catch", "return", "new", "throw", "else", "using",
                "lock", "foreach", "function", "super", "this"}
-# comments and string literals, blanked so that a brace or a parenthesis inside one changes nothing
-QUOTED = re.compile(r'//[^\n]*|/\*.*?\*/|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`', re.S)
+# comments and string literals, blanked so that a brace or a parenthesis inside one changes nothing.
+# An unclosed comment or string runs to the end of its line or the file, as a compiler reads it, so
+# no input makes these scans quadratic.
+QUOTED = re.compile(r'//[^\n]*|/\*.*?(?:\*/|\Z)|"""[\s\S]*?(?:"""|\Z)|"(?:\\.|[^"\\\n])*"?|\'(?:\\.|[^\'\\\n])*\'?|`(?:\\.|[^`\\])*`?', re.S)
 
 
 def blank(text):

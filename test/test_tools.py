@@ -8,7 +8,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
+import time
 import unittest
 
 PIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline")
@@ -76,6 +78,20 @@ class Tools(unittest.TestCase):
         r = tool("checkout.py", self.map, "--out", out)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(Path(out, "app", "src", "b.py").read_text(encoding="utf-8"), "x = 1\n")
+
+    def test_checkout_leaves_out_links(self):
+        secret = Path(self.t, "secret.txt")
+        secret.write_text("not part of the repository\n", encoding="utf-8")
+        try:
+            os.symlink(secret, os.path.join(self.repo.root, "src", "c.py"))
+        except (OSError, NotImplementedError):
+            self.skipTest("this machine cannot make symbolic links")
+        self.repo.commit("link")
+        out = os.path.join(self.t, "checkout")
+        r = tool("checkout.py", self.map, "--out", out, "--at", "head")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(out, "app", "src", "a.py")))
+        self.assertFalse(os.path.lexists(os.path.join(out, "app", "src", "c.py")))
 
     def test_drift_tells_cited_lines_from_the_rest(self):
         text = Path(self.repo.root, "src/a.py").read_text(encoding="utf-8").replace("line 3\n", "line three\n")
@@ -1241,6 +1257,70 @@ class Tokens(unittest.TestCase):
             r = subprocess.run([sys.executable, "-I", os.path.join(PIPE, "tokens.py"), t, "--match", "nothing"],
                                capture_output=True, text=True, encoding="utf-8")
             self.assertNotEqual(r.returncode, 0)
+
+
+class HostileInput(unittest.TestCase):
+    """A mapped repository is untrusted: no file in it can stall a scan or have a tool read a file
+    outside the snapshot."""
+
+    def setUp(self):
+        sys.path.insert(0, PIPE)
+
+    def test_tokenizers_stay_linear_on_unclosed_comments_and_strings(self):
+        import depthcheck, routes, skim
+        patterns = {"php": routes.PHP_TOKEN, "spring": routes.SPRING_TOKEN, "js": skim.COMMENT_OR_STRING,
+                    "go": skim.GO_TOKEN, "depthcheck": depthcheck.QUOTED}
+        # retried from every unclosed start, each of these took seconds here and half an hour a megabyte
+        for unit in ("/* ", "'\\", '"\\', "`\\"):
+            text = unit * 30000
+            for name, pattern in patterns.items():
+                with self.subTest(tokens=name, unit=unit):
+                    start = time.perf_counter()
+                    sum(1 for _ in pattern.finditer(text))
+                    self.assertLess(time.perf_counter() - start, 1)
+        # an unclosed comment runs to the end of the file, as PHP reads it
+        php = "<?php\nRoute::get('/a', f());\n/*\nRoute::get('/b', f());\n"
+        self.assertEqual(list(routes._collect_laravel(php, "app/Http/routes.php")),
+                         [("GET", "/a", "app/Http/routes.php:2")])
+
+    def test_routes_skip_linked_files(self):
+        import routes
+        with tempfile.TemporaryDirectory() as t:
+            Path(t, "outside.php").write_text("<?php Route::get('/outside', f());\n", encoding="utf-8")
+            app = Path(t, "app")
+            Path(app, "app", "Http").mkdir(parents=True)
+            Path(app, "app", "Http", "routes.php").write_text("<?php Route::get('/inside', f());\n", encoding="utf-8")
+            Path(app, "legacy", "app", "Http").mkdir(parents=True)
+            try:
+                os.symlink(Path(t, "outside.php"), Path(app, "legacy", "app", "Http", "routes.php"))
+            except (OSError, NotImplementedError):
+                self.skipTest("this machine cannot make symbolic links")
+            self.assertEqual([row[1] for row in routes.collect(str(app))], ["/inside"])
+
+    def test_extract_writes_files_and_folders_only(self):
+        import checkout
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            def add(name, kind=tarfile.REGTYPE, link="", data=b"x = 1\n"):
+                info = tarfile.TarInfo(name)
+                info.type, info.linkname = kind, link
+                info.size = len(data) if kind == tarfile.REGTYPE else 0
+                tar.addfile(info, io.BytesIO(data) if kind == tarfile.REGTYPE else None)
+            add("src", tarfile.DIRTYPE)
+            add("src/a.py")
+            add("src/up.py", tarfile.SYMTYPE, "../../outside.py")
+            add("src/abs.py", tarfile.SYMTYPE, os.path.abspath(__file__))
+            add("src/inside.py", tarfile.SYMTYPE, "a.py")
+            add("src/hard.py", tarfile.LNKTYPE, "src/a.py")
+            add("../escape.py")
+        with tempfile.TemporaryDirectory() as t:
+            dest = os.path.join(t, "checkout")
+            os.makedirs(dest)
+            checkout.extract(buf.getvalue(), dest)
+            written = sorted(os.path.relpath(os.path.join(d, f), dest).replace(os.sep, "/")
+                             for d, dirs, fs in os.walk(dest) for f in fs + [x for x in dirs if os.path.islink(os.path.join(d, x))])
+            self.assertEqual(written, ["src/a.py"])
+            self.assertFalse(os.path.lexists(os.path.join(t, "escape.py")))
 
 
 class Skim(unittest.TestCase):
