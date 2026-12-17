@@ -32,6 +32,7 @@ none is served for ANY method.
 """
 import argparse
 import ast
+import bisect
 import json
 import os
 import re
@@ -79,6 +80,13 @@ def is_test(path):
         or ".test." in base
         or ".spec." in base
     )
+
+
+def _line_of(text):
+    """A function from an offset in text to its 1-based line. It finds the line by binary search over
+    the newline offsets, so a file with many routes is not re-counted from the top for each one."""
+    breaks = [m.start() for m in re.finditer("\n", text)]
+    return lambda pos: bisect.bisect_left(breaks, pos) + 1
 
 
 def _join_path(prefix, path):
@@ -531,13 +539,14 @@ def _collect_express(checkout, files):
     rows = []
     for f, text in texts.items():
         rel = os.path.relpath(f, checkout).replace(os.sep, "/")
+        line_of = _line_of(text)
         for m in JS_ROUTE.finditer(text):
             var, method, _, path = m.groups()
             if var not in {"router", "app", "server", "api"} and var not in routers[f]:
                 continue
             for prefix in prefixes((f, var)):
                 rows.append((method.upper(), _join_path(prefix, path),
-                             f"{rel}:{text.count(chr(10), 0, m.start()) + 1}"))
+                             f"{rel}:{line_of(m.start())}"))
     return rows
 
 
@@ -587,6 +596,7 @@ def _collect_spring(text, rel):
     if "Mapping" not in text:
         return
     tokens = [m for m in SPRING_TOKEN.finditer(text) if not m[0].startswith(("//", "/*"))]
+    line_of = _line_of(text)
     scopes = []
     mapping = controller = None
     i = 0
@@ -621,7 +631,7 @@ def _collect_spring(text, rel):
         elif token == "(" and mapping and scopes and scopes[-1]:
             prefixes, allowed = scopes[-1]
             paths, methods = mapping
-            line = text.count("\n", 0, tokens[i - 1].start()) + 1
+            line = line_of(tokens[i - 1].start())
             for prefix in prefixes:
                 for path in paths:
                     for method in allowed if methods == ["ANY"] else methods:
@@ -642,6 +652,7 @@ def _collect_laravel(text, rel, prefix=""):
     """Literal Route calls in a Laravel routes file outside prefixed groups, optionally prefixed."""
     tokens = [m for m in PHP_TOKEN.finditer(text) if not m[0].startswith(("//", "#", "/*"))]
     parts = [m[0] for m in tokens]
+    line_of = _line_of(text)
     groups = []
     skipped = False
     pending = False
@@ -665,7 +676,7 @@ def _collect_laravel(text, rel, prefix=""):
         method, path = parts[i + 2].lower(), parts[i + 4]
         if method not in LARAVEL_VERBS or path[0] not in "'\"" or "\\" in path or "$" in path:
             continue
-        line = text.count("\n", 0, tokens[i].start()) + 1
+        line = line_of(tokens[i].start())
         yield method.upper(), _join_path(prefix, path[1:-1]), f"{rel}:{line}"
 
 
@@ -687,15 +698,16 @@ def collect(checkout, folder="."):
             prefixes[m.group(1)] = pm.group(1) if pm else ""
         module = os.path.splitext(os.path.basename(f))[0]
         rel = os.path.relpath(f, checkout).replace(os.sep, "/")
+        line_of = _line_of(text)
         for m in PY_DECO.finditer(text):
             var, method, path = m.groups()
             if var not in prefixes and var != "app":
                 continue
-            line = text.count("\n", 0, m.start()) + 1
+            line = line_of(m.start())
             rows.append((method.upper(), (included.get(module, "") + prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
         for m in PY_ROUTE.finditer(text):
             var, path, methods = m.groups()
-            line = text.count("\n", 0, m.start()) + 1
+            line = line_of(m.start())
             for method in re.findall(r'["\'](\w+)["\']', methods or "'GET'"):
                 rows.append((method.upper(), (included.get(module, "") + prefixes.get(var, "") + path) or "/", f"{rel}:{line}"))
     rows.extend(_collect_django(checkout, py))

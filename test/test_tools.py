@@ -1283,6 +1283,24 @@ class HostileInput(unittest.TestCase):
         self.assertEqual(list(routes._collect_laravel(php, "app/Http/routes.php")),
                          [("GET", "/a", "app/Http/routes.php:2")])
 
+    def test_routes_cite_lines_without_recounting_the_file(self):
+        import routes
+        # counted from the top for each route, these took seconds; each still cites its own line
+        n = 40000
+        cases = {
+            "laravel": lambda: list(routes._collect_laravel("<?php\n" + "Route::get('/a', f());\n" * n, "web.php")),
+            "spring": lambda: list(routes._collect_spring(
+                "@RestController\nclass C {\n" + '@GetMapping("/a") void a() {}\n' * n + "}\n", "C.java")),
+        }
+        for name, scan in cases.items():
+            with self.subTest(framework=name):
+                start = time.perf_counter()
+                rows = scan()
+                self.assertLess(time.perf_counter() - start, 2)
+                self.assertEqual(len(rows), n)
+                self.assertEqual((rows[0][2], rows[-1][2]), {"laravel": ("web.php:2", f"web.php:{n + 1}"),
+                                                             "spring": ("C.java:3", f"C.java:{n + 2}")}[name])
+
     def test_routes_skip_linked_files(self):
         import routes
         with tempfile.TemporaryDirectory() as t:
