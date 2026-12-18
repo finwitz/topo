@@ -43,10 +43,10 @@ SCRIPT_EXPORT = re.compile(
     r"|(?:abstract\s+)?(?P<cls>class)\s+(?P<cname>[A-Za-z_$][\w$]*)"
     r"|(?:const|let|var)\s+(?P<aname>[A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:async\b|function\b|\(|[A-Za-z_$][\w$]*\s*=>))",
     re.M)
-# A statement's search for its `from` stops at the next import or export, so a file of export statements
-# with no quotes or semicolons is read once, not once from each of them.
+# A statement's search for its `from` stops where the next import or export could start a match, so a file
+# of export statements with no quotes or semicolons is read once, not once from each of them.
 SCRIPT_IMPORT = re.compile(
-    r"""(?:^|[;\s])(?:import|export)\b(?:(?!\b(?:import|export)\b)[^'"`;])*?\bfrom\s*(['"])(?P<a>[^'"\n]+)\1"""
+    r"""(?:^|[;\s])(?:import|export)\b(?:(?!\s(?:import|export)\b)[^'"`;])*?\bfrom\s*(['"])(?P<a>[^'"\n]+)\1"""
     r"""|(?:^|[;\s])import\s*(['"])(?P<b>[^'"\n]+)\3"""
     r"""|\b(?:require|import)\s*\(\s*(['"])(?P<c>[^'"\n]+)\5\s*\)""", re.M)
 

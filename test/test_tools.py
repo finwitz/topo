@@ -1332,6 +1332,13 @@ class HostileInput(unittest.TestCase):
                     if rows:
                         self.assertEqual((pick(rows[0]), pick(rows[-1])), (first, last))
 
+    def test_skim_imports_may_bind_names_that_hold_a_keyword(self):
+        import skim
+        for src in ("export {import as y} from './x'", "import {export as y} from './x'",
+                    "export { default as import } from './x'", "import $import from './x'"):
+            with self.subTest(source=src):
+                self.assertEqual([m.group("a") for m in skim.SCRIPT_IMPORT.finditer(src)], ["./x"])
+
     def test_routes_skip_linked_files(self):
         import routes
         with tempfile.TemporaryDirectory() as t:
