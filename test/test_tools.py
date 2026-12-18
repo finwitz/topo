@@ -1301,6 +1301,37 @@ class HostileInput(unittest.TestCase):
                 self.assertEqual((rows[0][2], rows[-1][2]), {"laravel": ("web.php:2", f"web.php:{n + 1}"),
                                                              "spring": ("C.java:3", f"C.java:{n + 2}")}[name])
 
+    def test_skim_reads_a_large_file_once(self):
+        import skim
+        # each of these went back over the whole file for every export, import or comment, and took
+        # seconds here and minutes at 20,000; each still reads the same symbols, imports and lines
+        n = 8000
+        with tempfile.TemporaryDirectory() as t:
+            def write(name, text):
+                Path(t, name).write_text(text, encoding="utf-8")
+                return os.path.join(t, name)
+            ts = write("a.ts", "".join(f"/** Doc {i}. */\nexport function f{i}() {{}}\n" for i in range(n)))
+            ts_imports = write("b.ts", "import x from './c'\n" * 5 * n)
+            go = write("b.go", "package a\n" + "".join(f'import x{i} "p/{i}"\n' for i in range(n)))
+            # (scan, what to compare of a row, rows, first, last)
+            cases = {
+                "ts exports": (lambda: skim.script_module(ts, [])[1], lambda r: (r[0], r[4]),
+                               n, ("f0", 2), (f"f{n - 1}", 2 * n)),
+                "ts imports": (lambda: skim.script_module(ts_imports, [ts_imports, write("c.ts", "")])[2],
+                               lambda r: r[0], 5 * n, 1, 5 * n),
+                "go imports": (lambda: skim.go_file(go)[2], tuple, n, (2, "p/0"), (n + 1, f"p/{n - 1}")),
+                "go comments": (lambda: skim.go_file(write("c.go", "package a\n" + "/**/" * 60000 + "\n"))[1],
+                                tuple, 0, None, None),
+            }
+            for name, (scan, pick, count, first, last) in cases.items():
+                with self.subTest(case=name):
+                    started = time.perf_counter()
+                    rows = scan()
+                    self.assertLess(time.perf_counter() - started, 1)
+                    self.assertEqual(len(rows), count)
+                    if rows:
+                        self.assertEqual((pick(rows[0]), pick(rows[-1])), (first, last))
+
     def test_routes_skip_linked_files(self):
         import routes
         with tempfile.TemporaryDirectory() as t:

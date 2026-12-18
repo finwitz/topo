@@ -18,6 +18,7 @@ tsconfig path aliases. Declaration files (.d.ts), tests, mocks and node_modules 
 """
 import argparse
 import ast
+import bisect
 import glob
 import json
 import os
@@ -34,6 +35,7 @@ COMMENT_OR_STRING = re.compile(r'//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\\n])*"?|
 LEADING = re.compile(r'\s*(?:#![^\n]*\n)?(?:\s*(?:"use [a-z]+"|\'use [a-z]+\');?)*')
 DIRECTIVE = re.compile(r"^/[/*]+!?\s*(?:eslint|@ts-|prettier|istanbul|c8\b|jshint|global\b|tslint|biome-|#region|"
                        r"<reference|@jsx|@flow|webpack)", re.I)   # comments for tools, not readers
+DECORATOR_NAME = re.compile(r"[\w.]")
 MODULE_TAG = re.compile(r"@(?:file|fileoverview|overview|module|packageDocumentation)\b")
 SCRIPT_EXPORT = re.compile(
     r"^export\s+(?:default\s+)?(?:declare\s+)?(?:async\s+)?"
@@ -41,10 +43,23 @@ SCRIPT_EXPORT = re.compile(
     r"|(?:abstract\s+)?(?P<cls>class)\s+(?P<cname>[A-Za-z_$][\w$]*)"
     r"|(?:const|let|var)\s+(?P<aname>[A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:async\b|function\b|\(|[A-Za-z_$][\w$]*\s*=>))",
     re.M)
+# A statement's search for its `from` stops at the next import or export, so a file of export statements
+# with no quotes or semicolons is read once, not once from each of them.
 SCRIPT_IMPORT = re.compile(
-    r"""(?:^|[;\s])(?:import|export)\b[^'"`;]*?\bfrom\s*(['"])(?P<a>[^'"\n]+)\1"""
+    r"""(?:^|[;\s])(?:import|export)\b(?:(?!\b(?:import|export)\b)[^'"`;])*?\bfrom\s*(['"])(?P<a>[^'"\n]+)\1"""
     r"""|(?:^|[;\s])import\s*(['"])(?P<b>[^'"\n]+)\3"""
     r"""|\b(?:require|import)\s*\(\s*(['"])(?P<c>[^'"\n]+)\5\s*\)""", re.M)
+
+
+def line_index(text):
+    """A function from an offset in text to (its 1-based line, the offset its line starts at). It searches
+    the newline offsets, so no reader counts from the top of a file for each match."""
+    breaks = [m.start() for m in re.finditer("\n", text)]
+
+    def at(pos):
+        i = bisect.bisect_left(breaks, pos)
+        return i + 1, (breaks[i - 1] + 1 if i else 0)
+    return at
 
 
 def sentence(text, limit):
@@ -123,17 +138,38 @@ def script_doc(text):
 
 
 def symbol_doc(text, start):
-    """The /** */ comment right above a declaration (decorators may come between), or ""."""
-    before = text[:start].rstrip()
-    while True:
-        dec = re.search(r"@[\w.]+(?:\([^()]*\))?\s*$", before)
-        if not dec:
-            break
-        before = before[:dec.start()].rstrip()
-    if not before.endswith("*/"):
+    """The /** */ comment right above a declaration (decorators may come between), or "". It reads back
+    from the declaration only as far as it needs, so a file of many exports is read once."""
+    end = space_back(text, start)
+    while (at := decorator_back(text, end)) is not None:
+        end = space_back(text, at)
+    if end < 2 or not text.startswith("*/", end - 2):
         return ""
-    begin = before.rfind("/*")
-    return comment_text(before[begin:]) if before.startswith("/**", begin) else ""
+    begin = text.rfind("/*", 0, end)
+    return comment_text(text[begin:end]) if begin >= 0 and text.startswith("/**", begin) else ""
+
+
+def space_back(text, i):
+    """The offset after the last character before i that isn't whitespace."""
+    while i and text[i - 1].isspace():
+        i -= 1
+    return i
+
+
+def decorator_back(text, end):
+    """Where a decorator ending at `end` starts (@name, or @name(arguments) with no parentheses inside
+    them), or None."""
+    i = end
+    if i and text[i - 1] == ")":
+        i -= 2
+        while i >= 0 and text[i] not in "()":
+            i -= 1
+        if i < 0 or text[i] != "(":
+            return None
+    k = i
+    while k and DECORATOR_NAME.match(text[k - 1]):
+        k -= 1
+    return k - 1 if k < i and k and text[k - 1] == "@" else None
 
 
 def script_signature(text, start):
@@ -161,6 +197,7 @@ def script_module(path, files):
     files = {os.path.normpath(f): f for f in files}   # normpath gives backslashes on Windows: compare like with like
     with open(path, encoding="utf-8", errors="replace") as fh:
         text = fh.read()
+    at = line_index(text)
     symbols = []
     for m in SCRIPT_EXPORT.finditer(text):
         name = m.group("fname") or m.group("cname") or m.group("aname")
@@ -168,7 +205,7 @@ def script_module(path, files):
         if not doc or name.startswith("_"):
             continue
         symbols.append((name, "class" if m.group("cls") else "function", sentence(doc, 200),
-                        script_signature(text, m.start()), text.count("\n", 0, m.start()) + 1))
+                        script_signature(text, m.start()), at(m.start())[0]))
     code = COMMENT_OR_STRING.sub(lambda m: m.group(0) if m.group(0)[0] in "\"'`" else re.sub(r"[^\n]", " ", m.group(0)), text)
     imports = []
     for m in SCRIPT_IMPORT.finditer(code):
@@ -180,7 +217,7 @@ def script_module(path, files):
         cands = [base] + [stem + e for e in SCRIPT_EXTS] + [os.path.join(base, "index" + e) for e in SCRIPT_EXTS]
         hit = next((files[c] for c in map(os.path.normpath, cands) if c in files), None)
         if hit and hit != path:
-            line = text.count("\n", 0, m.start(next(g for g in ("a", "b", "c") if m.group(g)))) + 1
+            line = at(m.start(next(g for g in ("a", "b", "c") if m.group(g))))[0]
             imports.append((line, hit))
     return script_doc(text), symbols, imports
 
@@ -197,14 +234,19 @@ def go_file(path):
     with open(path, encoding="utf-8", errors="replace") as fh:
         text = fh.read()
     docs, literals = {}, {}
+    at = line_index(text)
+    indent = {}   # line start -> where the line's code starts, worked out once a line
 
     def mask(m):
         token = m[0]
-        if token.startswith("/") and not text[text.rfind("\n", 0, m.start()) + 1:m.start()].strip():
+        begin = at(m.start())[1] if token.startswith("/") else 0
+        if token.startswith("/") and begin not in indent:
+            indent[begin] = re.compile(r"[^\S\n]*").match(text, begin).end()
+        if token.startswith("/") and indent[begin] == m.start():
             doc = comment_text(token)
             if token.startswith("//go:") or token.startswith("//line "):
                 doc = ""
-            docs[m.end()] = (text.rfind("\n", 0, m.start()) + 1, doc)
+            docs[m.end()] = (begin, doc)
         elif token[0] in ('"', '`') and len(token) > 1 and token[-1] == token[0]:
             literals[m.start()] = token[1:-1]
         return re.sub(r"[^\n]", " ", token)
@@ -249,10 +291,12 @@ def go_file(path):
             else:
                 sig = script_signature(code, start)
             symbols.append((name, "class" if kind == "type" else "function", sentence(doc, 200), sig, line))
+    starts = list(literals)   # in order: the masking pass met them left to right
     for m in re.finditer(r"^import\b[ \t]*(?:\([^)]*\)|[^\n]*)", code, re.M):
-        for pos, spec in literals.items():
-            if m.start() < pos < m.end():
-                imports.append((code.count("\n", 0, pos) + 1, spec))
+        i = bisect.bisect_right(starts, m.start())
+        while i < len(starts) and starts[i] < m.end():
+            imports.append((at(starts[i])[0], literals[starts[i]]))
+            i += 1
     return package, symbols, imports
 
 
