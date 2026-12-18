@@ -328,6 +328,33 @@ Route::group(['prefix' => 'v2'], function () {
             ["GET", "/local/ping", "web/main.js:5"],
         ])
 
+    def test_routes_express_balanced_use_scanner(self):
+        self.repo.write("web/main.js",
+                        "const api = require('./api');\n"
+                        "const admin = require('./admin');\n"
+                        "const docs = require('./docs');\n"
+                        "const nested = require('./nested');\n"
+                        "app.use('/api', auth, /* :) */ api);\n"
+                        "app.use('/admin', only(/[)]/), admin);\n"
+                        "app.use('/docs', auth, docs,);\n"
+                        "app.use('/nested', wrap({ a: [1, 2], b: ')' }), // )\n"
+                        "  nested);\n"
+                        "app.use('/dyn', makeRouter());\n"
+                        "app.use('/bad', a b);\n")
+        self.repo.write("web/api.js", "const router = express.Router();\nrouter.get('/ok', h);\nmodule.exports = router;\n")
+        self.repo.write("web/admin.js", "const router = express.Router();\nrouter.get('/stats', h);\nmodule.exports = router;\n")
+        self.repo.write("web/docs.js", "const router = express.Router();\nrouter.get('/index', h);\nmodule.exports = router;\n")
+        self.repo.write("web/nested.js", "const router = express.Router();\nrouter.get('/deep', h);\nmodule.exports = router;\n")
+        out = os.path.join(self.t, "express-balanced.json")
+        r = tool("routes.py", self.repo.root, "web", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/admin/stats", "web/admin.js:2"],
+            ["GET", "/api/ok", "web/api.js:2"],
+            ["GET", "/docs/index", "web/docs.js:2"],
+            ["GET", "/nested/deep", "web/nested.js:2"],
+        ])
+
     def test_routes_django_urlconfs(self):
         self.repo.write("web/mysite/urls.py",
                         "from django.urls import include, path\n"
@@ -1284,6 +1311,21 @@ class HostileInput(unittest.TestCase):
         php = "<?php\nRoute::get('/a', f());\n/*\nRoute::get('/b', f());\n"
         self.assertEqual(list(routes._collect_laravel(php, "app/Http/routes.php")),
                          [("GET", "/a", "app/Http/routes.php:2")])
+
+    def test_express_mount_scanner_stays_linear_on_unclosed_input(self):
+        import routes
+        cases = {
+            "unclosed paren": "app.use('/a', (\n" * 10000,
+            "unclosed double quote": 'app.use(\'/a\', "x' * 10000,
+            "unclosed single quote": "app.use('/a', 'x" * 10000,
+            "unclosed template": "app.use('/a', `x\n" * 10000,
+            "unclosed block comment": "app.use('/a', /* \n" * 10000,
+        }
+        for name, text in cases.items():
+            with self.subTest(case=name):
+                start = time.perf_counter()
+                self.assertEqual(list(routes._js_mounts(text)), [])
+                self.assertLess(time.perf_counter() - start, 1)
 
     def test_routes_cite_lines_without_recounting_the_file(self):
         import routes
