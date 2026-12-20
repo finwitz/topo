@@ -88,6 +88,11 @@ class Comment(test_changes.Changes):
         self.assertNotIn(".topo", text)
         self.commit("with the map")
         self.assertNotIn(".topo", self.comment(folder=self.repo, base="HEAD~1", head="HEAD"))
+        # the map names every symbol, so it would count as using each one that goes
+        self.write("src/pay.py", "import bank\n\ndef take(total):\n    bank.take(1)\n")
+        self.assertIn("1 file still uses the name: `src/orders.py`.", self.comment(folder=self.repo, base="HEAD"))
+        self.commit("renamed")
+        self.assertIn("1 file still uses the name: `src/orders.py`.", self.comment(folder=self.repo, base="HEAD~1", head="HEAD"))
 
     def test_too_long_for_github(self):
         self.write("src/pay.py", "import bank\n\ndef charge(total):\n    bank.take(1)\n")

@@ -277,13 +277,13 @@ def read_repo(m, cites, repo, top, base=None, head=None):
            "from": start[:12], "to": to[:12] if to else "the files on disk"}
     files = diff(top, start, to)
     # a map kept in the repository it describes (for the pull request comment) isn't part of the change
-    mine, inside = os.path.realpath(m.folder), os.path.join(top, "")
-    own = mine[len(inside):].replace(os.sep, "/") + "/" if mine.startswith(inside) else "\0"
-    files = [f for f in files if not f["new"].startswith(own)]
+    folder, inside = os.path.realpath(m.folder), os.path.join(top, "")
+    map_dir = folder[len(inside):].replace(os.sep, "/") + "/" if folder.startswith(inside) else "\0"
+    files = [f for f in files if not f["new"].startswith(map_dir)]
     if not to:
         known = {f["new"] for f in files}
         for path in git(top, "ls-files", "--others", "--exclude-standard", "-z").split("\0"):
-            if path and path not in known and not path.startswith(own):
+            if path and path not in known and not path.startswith(map_dir):
                 files.append({"status": "A", "old": path, "new": path, "hunks": []})
 
     # the same files between the map's commit and the one the change starts from
@@ -374,7 +374,7 @@ def read_repo(m, cites, repo, top, base=None, head=None):
             for nid in mine:
                 if before is not None and now is not None and has_word(before, symbol(nid)) and not has_word(now, symbol(nid)):
                     touched[nid]["why"] = "removed or renamed"
-                    touched[nid]["still"] = [prefix + p for p in still_named(top, symbol(nid), to)]
+                    touched[nid]["still"] = [prefix + p for p in still_named(top, symbol(nid), to) if not p.startswith(map_dir)]
     out["files"] = listing
     return out, touched, changed_at, new_files, unknown
 
