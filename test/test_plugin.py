@@ -35,11 +35,13 @@ class Plugin(unittest.TestCase):
             self.assertEqual(codex[key], self.manifest[key], key)
 
     def test_one_version_everywhere(self):
-        # the plugin directory reads plugin.json's version to tell a new release; a release bumps all three
+        # the plugin directory reads plugin.json's version to tell a new release; a release bumps all of these
         codex = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
         server = re.search(r'^VERSION = "([^"]+)"$', (ROOT / "pipeline" / "mcp_server.py").read_text(encoding="utf-8"), re.M).group(1)
         self.assertRegex(self.manifest["version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual((codex["version"], server), (self.manifest["version"],) * 2)
+        action = re.findall(r"uses: \w+/topo@v(\S+)", (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertEqual(action, [self.manifest["version"]])   # the workflow the README gives to copy
         self.assertTrue(self.manifest["author"]["name"])
 
     def test_both_plugins_start_the_map_server(self):
