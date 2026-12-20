@@ -609,6 +609,11 @@ def main():
     except (ChangeError, mcp_server.ToolError) as e:
         sys.exit(f"changes: {e}")
     show(report(m, found, 20))
+    if not any(r["files"] for r in found["repositories"]):
+        # most often the map's own clone, which nobody works in
+        print("\nNothing has changed there" + (", so no page was written" if a.page is not None else "") + ". Name the checkout "
+              "you work in with --folder, or two commits with --base and --head.")
+        a.page = None
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump(report(m, found, END), f, indent=1, ensure_ascii=False)

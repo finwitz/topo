@@ -258,6 +258,13 @@ class Changes(unittest.TestCase):
                            capture_output=True, text=True, encoding="utf-8")
         self.assertTrue(os.path.exists(elsewhere), r.stderr)
 
+    def test_no_change_says_where_to_look_and_writes_no_page(self):
+        r = subprocess.run([sys.executable, "-I", os.path.join(PIPELINE, "changes.py"), self.map, "--page"],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("no page was written. Name the checkout you work in with --folder", r.stdout)
+        self.assertFalse(Path(self.map, "dist").exists())
+
     def test_a_full_report_leaves_nothing_out(self):
         self.write("src/pay.py", "import bank\n\ndef take(total):\n    bank.take(1)\n")
         for i in range(20):
