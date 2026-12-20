@@ -113,7 +113,7 @@ def markdown(m, found, report):
     outside = f"outside {words(m.nodes[next(iter(home))].get('name'))}" if len(home) == 1 else "in other applications"
     out += [f"**{n_of(len(touched), 'box', 'boxes')}** on the map of {words(m.meta.get('title') or m.name)}"
             + (f", and **{len(affected):,} more** that {'depends' if len(affected) == 1 else 'depend'} on {it}" if affected else f". Nothing else on the map depends on {it}")
-            + (f", {len(away):,} of them {outside}" if away else "") + ".", ""]
+            + (f", {'' if len(affected) == 1 else f'{len(away):,} of them '}{outside}" if away else "") + ".", ""]
     for x in [x for x in touched if x["change"] in ("removed or renamed", "file deleted")][:3]:
         still = x.get("still_named_in", [])
         if still:
@@ -157,7 +157,7 @@ def markdown(m, found, report):
         if report.get(key):
             out += [f"**{title}:** {listed([words(f['name']) for f in report[key]], NAMES)}", ""]
     if report.get("flows"):
-        out += ["**Flows:** " + listed([f"{words(f['name'])} (step {', '.join(map(str, f['steps']))})" for f in report["flows"]], NAMES), ""]
+        out += ["**Flows:** " + listed([f"{words(f['name'])} (step{'s' if len(f['steps']) > 1 else ''} {', '.join(map(str, f['steps']))})" for f in report["flows"]], NAMES), ""]
     if report.get("tests"):
         out += [f"**Tests that cover {it}:** {listed([code(t['name']) for t in report['tests']], NAMES)}", ""]
     if new:

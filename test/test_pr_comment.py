@@ -60,6 +60,15 @@ class Comment(test_changes.Changes):
         self.assertRegex(chart, r"a\d -->\|1\| a0")
         self.assertEqual(text.count("<details>"), text.count("</details>"))
 
+    def test_one_dependent_and_two_steps(self):
+        self.write("src/pay.py", "import bank\n\ndef take(total):\n    bank.take(total)\n")
+        with open(os.path.join(self.repo, "src", "orders.py"), encoding="utf-8") as f:
+            self.write("src/orders.py", f.read().replace("pay.charge", "pay.take"))
+        text = self.comment()
+        self.assertIn("**2 boxes** on the map of Shop, and **1 more** that depends on them, outside Shop.", text)
+        self.assertIn("**Flows:** Buying (steps 2, 3)", text)
+        self.assertNotIn("Still in use", text)
+
     def test_names_in_the_chart_cannot_break_out_of_it(self):
         with open(os.path.join(self.map, "skeleton.json"), encoding="utf-8") as f:
             skeleton = json.load(f)
