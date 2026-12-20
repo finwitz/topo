@@ -13,7 +13,7 @@ import sys
 
 WATCHED = (
     "pipeline/", "viewer/", "hooks/", ".claude/skills/", ".claude-plugin/", ".codex-plugin/", ".agents/",
-    "MAPPING_PLAYBOOK.md",
+    "MAPPING_PLAYBOOK.md", "action.yml",
 )
 WAIVER = re.compile(r"^[ \t>*_-]*README:\s*no change\b(.*)", re.I | re.M)
 

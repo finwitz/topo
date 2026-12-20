@@ -36,6 +36,31 @@ jobs:
           TOPO_FPS_FLOOR: "0"   # a runner has no screen, so the frame rate is logged, not judged
         run: sh test/run.sh
 
+  # action.yml on a small repository with its map inside, without posting a comment
+  action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: A repository with a map and a change
+        run: python3 -I test/action_fixture.py "$RUNNER_TEMP/shop"
+      - id: topo
+        uses: ./
+        with:
+          map: ${{ runner.temp }}/shop/.topo
+          folder: ${{ runner.temp }}/shop
+          base: main
+          head: feature
+          comment: "false"
+      - name: The comment and the page are there
+        env:
+          COMMENT: ${{ steps.topo.outputs.comment-file }}
+          PAGE: ${{ steps.topo.outputs.page-file }}
+        run: |
+          cat "$COMMENT"
+          grep -q 'Still in use:.*charge' "$COMMENT"
+          grep -q '"change":"removed or renamed"' "$PAGE"
+
   # Windows itself, outside WSL: the unit tests only, since the other checks and the leak-guard hook
   # are shell scripts. Git's Windows defaults stay on (CRLF checkouts), as a Windows clone has them.
   windows:

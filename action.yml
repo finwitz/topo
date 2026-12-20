@@ -1,0 +1,73 @@
+name: Topo changes
+description: Comment on a pull request with what it touches on your Topo map, and what depends on that
+branding: { icon: map, color: blue }
+inputs:
+  map:
+    description: The map's folder in the repository (topo.config.json, skeleton.json, parts/ and features.json)
+    required: true
+  folder:
+    description: The checkout to read, with its whole history (actions/checkout with fetch-depth 0)
+    default: "."
+  base:
+    description: The commit or branch to compare with (default, the pull request's base)
+    default: ""
+  head:
+    description: The commit to read (default, the pull request's head)
+    default: ""
+  depth:
+    description: Connections to follow from the changed boxes, 1 to 4
+    default: "2"
+  comment:
+    description: Post the comment on the pull request and keep it up to date (needs "pull-requests write")
+    default: "true"
+  page:
+    description: Attach the map's page with the change drawn on it, and link it from the comment
+    default: "true"
+outputs:
+  comment-file:
+    description: The comment, as a Markdown file
+    value: ${{ steps.read.outputs.comment }}
+  page-file:
+    description: The page, or nothing when the change touches no file
+    value: ${{ steps.read.outputs.page }}
+runs:
+  using: composite
+  steps:
+    # every value goes through the environment: none is ever part of the script
+    - id: read
+      shell: bash
+      env:
+        TOPO: ${{ github.action_path }}
+        MAP: ${{ inputs.map }}
+        FOLDER: ${{ inputs.folder }}
+        BASE: ${{ inputs.base || (github.base_ref && format('origin/{0}', github.base_ref)) }}
+        HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
+        DEPTH: ${{ inputs.depth }}
+        PAGE: ${{ inputs.page }}
+      run: |
+        out="$RUNNER_TEMP/topo-changes"
+        rm -rf "$out" && mkdir -p "$out"
+        args=("--folder=$FOLDER" "--depth=$DEPTH" "--comment=$out/comment.md")
+        if [ -n "$BASE" ]; then args+=("--base=$BASE"); fi
+        if [ -n "$HEAD" ]; then args+=("--head=$HEAD"); fi
+        if [ "$PAGE" = true ]; then args+=("--page=$out/changes.html"); fi
+        python3 -I "$TOPO/pipeline/changes.py" "${args[@]}" -- "$MAP"
+        cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "comment=$out/comment.md" >> "$GITHUB_OUTPUT"
+        if [ -f "$out/changes.html" ]; then echo "page=$out/changes.html" >> "$GITHUB_OUTPUT"; fi
+    - id: attach
+      if: steps.read.outputs.page != ''
+      uses: actions/upload-artifact@v7
+      with:
+        path: ${{ steps.read.outputs.page }}
+        archive: false   # the page itself, not a zip of it
+        overwrite: true
+    - if: inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      env:
+        TOPO: ${{ github.action_path }}
+        GITHUB_TOKEN: ${{ github.token }}
+        FILE: ${{ steps.read.outputs.comment }}
+        LINK: ${{ steps.attach.outputs.artifact-url }}
+        PR: ${{ github.event.pull_request.number }}
+      run: python3 -I "$TOPO/pipeline/pr_comment.py" "$FILE" --repo="$GITHUB_REPOSITORY" --pr="$PR" --link="$LINK"

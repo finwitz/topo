@@ -239,6 +239,40 @@ at, and a box whose lines had already changed since is marked as not sure. It wo
 another clone of the repository, and writes nothing there. It knows the connections the map has, so a
 caller the map missed is missing here too; only for a removed or renamed symbol does it also search your code.
 
+#### On every pull request
+
+The same summary can be a comment on each pull request: how many boxes it touches and how many depend on them,
+old names still in use, a small chart of the parts it reaches, the changed boxes in a table, and the features,
+flows and tests involved. It is one comment, updated on every push, and a pull request that touches nothing on the
+map gets none. It needs no agent, model or API key.
+
+Commit the map to the repository it describes (its `topo.config.json`, `skeleton.json` and `parts/`, and
+`flows.json` and `features.json` if it has them), in `.topo/` for example, and add `.github/workflows/topo.yml`:
+
+```yaml
+name: topo
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the change is read from the history
+      - uses: finwitz/topo@main   # or a commit, to choose when it updates
+        with:
+          map: .topo
+```
+
+The page with the change drawn on it is attached to the run and linked from the comment, for people signed in to
+GitHub who can see the repository; `page: "false"` leaves it out. The map and the comments are as public as the
+repository they are in. A pull request from a fork gets no comment, because GitHub gives its workflow a token that
+can only read: the same text is in the run's summary. Anywhere else, `changes.py --comment FILE` writes the comment
+as Markdown.
+
 ## What the map does
 
 - **Semantic zoom.** As many levels as the code has: from the whole ecosystem through applications,
@@ -390,11 +424,12 @@ viewer/topo.template.html    the viewer; map data is injected at build time
 viewer/shell.html            the shell every Topo page shares: theme, top bar and view switch
 pipeline/SCHEMA.md           the slice format mapping agents write
 pipeline/*.py                init, apk (decompiles an Android app package and lists its components), checkout, routes, brief, validate, build, refs, symcheck, depthcheck, finish,
-                             analyze, stack_report, drift, changes (what a code change touches), contracts, skim, anonymize, generalize, leakscan,
+                             analyze, stack_report, drift, changes (what a code change touches), pr_comment (the same as a pull request comment), contracts, skim, anonymize, generalize, leakscan,
                              settings, depths (depths.json: overview, standard, deep), features (the
                              Features view), mcp_server (the map server for coding agents), unity
                              (which scripts each Unity scene and prefab holds), tokens (a run's token
                              use, from its transcripts)
+action.yml                   the GitHub Action that comments on a pull request with what it touches
 hooks/                       the leak guard as a pre-commit hook
 test/                        unit tests, the browser smoke test and run.sh
 maps/saleor/                 the example map: config, skeleton, slices, flows, page and analysis

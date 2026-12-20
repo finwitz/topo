@@ -1,7 +1,7 @@
 """What a code change touches on a map, and what depends on that: from git and the finished map, no agent.
 
 usage: python3 -I pipeline/changes.py MAP_DIR [--base REF] [--head REF] [--folder DIR] [--depth N]
-                                      [--out changes.json] [--page [PAGE.html]]
+                                      [--out changes.json] [--page [PAGE.html]] [--comment COMMENT.md]
 
 With no options it reads the work in progress: the commits on the current branch since it left the
 default branch, plus what isn't committed yet, new files included. --base names another branch, tag or
@@ -12,6 +12,8 @@ instead of the files on disk; --folder is the checkout to read when it isn't the
 --page writes a copy of the map's page with the change on it, for the viewer's Changes view: the touched
 boxes filled, what depends on them outlined, the rest dimmed, and a list that flies to each. It goes to
 dist/changes.html in the map's folder, beside the map's own page, unless you name another file.
+
+--comment writes the change as Markdown for a pull request (pr_comment.py, and action.yml, which posts it).
 
 It reports:
 
@@ -274,10 +276,14 @@ def read_repo(m, cites, repo, top, base=None, head=None):
     out = {"repository": repo.get("name") or repo.get("key"), "checkout": top, "compared_with": against,
            "from": start[:12], "to": to[:12] if to else "the files on disk"}
     files = diff(top, start, to)
+    # a map kept in the repository it describes (for the pull request comment) isn't part of the change
+    mine, inside = os.path.realpath(m.folder), os.path.join(top, "")
+    own = mine[len(inside):].replace(os.sep, "/") + "/" if mine.startswith(inside) else "\0"
+    files = [f for f in files if not f["new"].startswith(own)]
     if not to:
         known = {f["new"] for f in files}
         for path in git(top, "ls-files", "--others", "--exclude-standard", "-z").split("\0"):
-            if path and path not in known:
+            if path and path not in known and not path.startswith(own):
                 files.append({"status": "A", "old": path, "new": path, "hunks": []})
 
     # the same files between the map's commit and the one the change starts from
@@ -599,6 +605,7 @@ def main():
     ap.add_argument("--depth", type=int, default=2)
     ap.add_argument("--out")
     ap.add_argument("--page", nargs="?", const="")
+    ap.add_argument("--comment")
     a = ap.parse_args()
     sys.path.insert(0, HERE)   # -I leaves the script's folder off the path
     import mcp_server
@@ -614,6 +621,11 @@ def main():
         print("\nNothing has changed there" + (", so no page was written" if a.page is not None else "") + ". Name the checkout "
               "you work in with --folder, or two commits with --base and --head.")
         a.page = None
+    if a.comment:
+        import pr_comment
+        with open(a.comment, "w", encoding="utf-8") as f:
+            f.write(pr_comment.markdown(m, found, report(m, found, END)))
+        print(f"\ncomment: {a.comment}")
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump(report(m, found, END), f, indent=1, ensure_ascii=False)
