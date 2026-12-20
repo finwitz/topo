@@ -27,6 +27,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -564,7 +565,16 @@ def tool_changes(args):
                                max(1, min(int(args.get("depth") or 2), 4)))
     except changes.ChangeError as e:
         raise ToolError(str(e)) from e
-    return changes.report(m, found, max(1, int(args.get("limit") or 25)))
+    answer = changes.report(m, found, max(1, int(args.get("limit") or 25)))
+    if found["touched"]:   # this server changes no file, so it says how to have the page written
+        cmd = [sys.executable, "-I", os.path.join(HERE, "changes.py"), m.folder]
+        for k in ("base", "head", "folder", "depth"):
+            if args.get(k):
+                cmd += [f"--{k}", str(args[k])]
+        if not folder:
+            cmd += ["--folder", found["repositories"][0]["checkout"]] if len(found["repositories"]) == 1 else []
+        answer["draw_it_on_the_map"] = (subprocess.list2cmdline if os.name == "nt" else shlex.join)([*cmd, "--page"])
+    return answer
 
 
 def tool_flow(args):
@@ -689,7 +699,8 @@ TOOLS = [
      "involved, and new files the map doesn't show. Without arguments: the work in progress, so the current branch since "
      "it left the default branch plus uncommitted and new files. Use it before a commit or a pull request, or to review "
      "one. Boxes marked sure: false may be off, because their lines had already changed since the map was made. "
-     "It knows only the connections the map has, so search the code too before you rely on a short list.",
+     "It knows only the connections the map has, so search the code too before you rely on a short list. "
+     "To let the user see it, run the command in draw_it_on_the_map: it writes a page with the change lit on the map.",
      {"base": {"type": "string", "description": "A branch, tag or commit to compare with, from where the two parted (default: the default branch)"},
       "head": {"type": "string", "description": "A branch, tag or commit to read instead of the files on disk; needs base"},
       "folder": {"type": "string", "description": "The checkout to read, such as a git worktree (default: where you work, else the map's clone)"},

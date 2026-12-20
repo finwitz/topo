@@ -6,3 +6,6 @@ node_modules/
 # logo drafts and AI concepts, kept local (brand/contour_logo.py and final_logo.py write here)
 brand/explorations/
 gallery/*/topo-data.json
+# a change drawn on a map (pipeline/changes.py --page)
+maps/*/dist/changes.html
+gallery/*/dist/changes.html

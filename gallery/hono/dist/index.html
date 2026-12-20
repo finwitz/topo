@@ -416,6 +416,30 @@ button.tag:hover, button.tag[aria-pressed="true"] { border-color: var(--accent);
 @media (max-width: 1620px) { .bar:has(#btn-features:not([hidden])) .stat.opt { display: none; } }
 @media (max-width: 1340px) { .bar:has(#btn-features:not([hidden])) .stat.mid { display: none; } }
 @media (max-width: 1280px) { .bar:has(#btn-features:not([hidden])) .stats { display: none; } }
+/* so does a page with a change on it */
+@media (max-width: 1660px) { .bar:has(#btn-changes:not([hidden])) .stats .stamp { display: none; } }
+@media (max-width: 1620px) { .bar:has(#btn-changes:not([hidden])) .stat.opt { display: none; } }
+@media (max-width: 1500px) { .bar:has(#btn-changes:not([hidden])) .stat.mid { display: none; } }
+@media (max-width: 1400px) { .bar:has(#btn-changes:not([hidden])) .stats { display: none; } }
+@media (max-width: 1100px) { .bar:has(#btn-changes:not([hidden])) .btn .lbl-wide { display: none; } }
+/* ---------- changes: what a code change touches (filled) and what depends on that (outlined) ---------- */
+.cg-key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.cg-key span { display: inline-flex; align-items: center; gap: 7px; }
+.cg-i { flex: none; width: 13px; height: 13px; border-radius: 3px; box-sizing: border-box; border: 2px solid var(--accent); }
+.cg-i.hit { border-color: var(--route); background: color-mix(in srgb, var(--route) 30%, transparent); }
+#chg .about { margin: 0; overflow-wrap: anywhere; }
+#chg .about code { font-weight: 600; }
+#chg .ins-row .sub { white-space: normal; overflow-wrap: anywhere; }
+#chg .ins-row .sub.gone { color: var(--ink); }
+#chg .ins-row .sub.gone b { color: var(--route); }
+#chg .ins-row:disabled { cursor: default; background: none; color: inherit; }
+.cg-area { border-top: 1px solid var(--rule); }
+.cg-area summary { display: flex; align-items: center; gap: 8px; padding: 8px 2px; cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
+.cg-area summary::-webkit-details-marker { display: none; }
+.cg-area summary::before { content: "▸"; color: var(--ink-3); font-size: 11px; width: 10px; }
+.cg-area[open] summary::before { content: "▾"; }
+.cg-area summary span:last-child { margin-left: auto; font: 600 11px/1 var(--font-mono); color: var(--ink-3); }
+.cg-area summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
 /* ---------- features view: the product's features as a tree, over the map ---------- */
 .fview { position: absolute; inset: 0; z-index: 6; overflow: auto; background: var(--paper); padding: 22px max(28px, env(safe-area-inset-right, 0px)) 48px max(28px, env(safe-area-inset-left, 0px)); }
 .fv-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; }
@@ -472,12 +496,14 @@ button.tag:hover, button.tag[aria-pressed="true"] { border-color: var(--accent);
   .crumbs, .stats, #btn-bounds, #btn-export { display: none; }
   .dock { top: auto; bottom: 0; left: 0; width: 100%; height: 58%; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
   .stage:has(#panel:not([hidden])) .dock { display: none; }
+  .cg-area summary, #chg .ins-row { min-height: 40px; }
   .bar-actions { gap: 4px; }
   .btn { padding: 0 9px; }
   .rail { display: none; }
   .mini { display: none; }
   .where:not([hidden]) { display: flex; }
   .stage:has(#panel:not([hidden])) .where { display: none; }
+  .capbar { top: 64px; }  /* below where you are */
   .panel { top: auto; height: 58%; width: 100%; border-left: 0; border-top: 1px solid var(--rule); border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
   .flowcard { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
   /* the start card on a phone: one short line, then the flows in a row that scrolls sideways */
@@ -542,6 +568,9 @@ button.tag:hover, button.tag[aria-pressed="true"] { border-color: var(--accent);
       </button>
       <button class="btn" id="btn-features" type="button" aria-pressed="false" hidden title="What the product does, feature by feature, and its gaps">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="3.5" cy="10" r="1.6"/><path d="M5 10c4 0 3-6 7-6h5M5 10h12M5 10c4 0 3 6 7 6h5"/></svg><span class="lbl-wide">Features</span>
+      </button>
+      <button class="btn" id="btn-changes" type="button" aria-pressed="false" hidden title="What a code change touches, and what depends on it">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v8M6 7h8M6 16h8"/></svg><span class="lbl-wide">Changes</span>
       </button>
       <button class="btn" id="btn-insights" type="button" aria-pressed="false">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 16V9M10 16V4M16 16v-5"/></svg><span class="lbl-wide">Insights</span>
@@ -621,6 +650,11 @@ button.tag:hover, button.tag[aria-pressed="true"] { border-color: var(--accent);
     <aside class="float dock" id="dock" hidden aria-label="Boundaries">
       <div class="pop-head"><h2>Boundaries</h2><button class="icon-btn" id="dock-close" type="button" aria-label="Close boundaries"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
       <div class="pop-body" id="dock-body"></div>
+    </aside>
+
+    <aside class="float dock" id="chg" hidden aria-label="Changes">
+      <div class="pop-head"><h2>Changes</h2><button class="icon-btn" id="chg-close" type="button" aria-label="Close the list of changes"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
+      <div class="pop-body" id="chg-body"></div>
     </aside>
 
     <section class="float hint" id="hint" hidden aria-label="Getting started">
@@ -1138,14 +1172,16 @@ const zoom = d3.zoom()
   .on('zoom', ev => { T = ev.transform; if (ev.sourceEvent) fitOnResize = false; hideTip(); requestRender(); });
 const sel = d3.select(cv).call(zoom).on('dblclick.zoom', null);
 
+const chgEl = $('#chg');
 function panelInset() { return (!$('#panel').hidden && W > 720) ? $('#panel').offsetWidth : 0; }
 function fitTransform(x0, y0, x1, y1, padFrac = 0.06, minK = 0, withHint = false) {
   const inset = panelInset();
   const fc = document.getElementById('flowcard'), pn = document.getElementById('panel'), hn = document.getElementById('hint');
   const sheet = pn && !pn.hidden && W <= 720 ? pn.offsetHeight : 0;
-  const hintRoom = withHint && !hintOff && !(pn && !pn.hidden) ? (hn.offsetHeight || 112) + 20 : 0;
-  const bottom = Math.max(fc && !fc.hidden ? fc.offsetHeight + 28 : 0, sheet, hintRoom);
-  const lx = withHint ? leftRoom(W) : 0;  // the overview keeps clear of the level rail
+  const hintRoom = withHint && !hintOff && !chgOn && !(pn && !pn.hidden) ? (hn.offsetHeight || 112) + 20 : 0;
+  const list = W <= 720 && !chgEl.hidden ? chgEl.offsetHeight : 0;
+  const bottom = Math.max(fc && !fc.hidden ? fc.offsetHeight + 28 : 0, sheet, list, hintRoom);
+  const lx = withHint ? leftRoom(W) : listRoom();  // the overview keeps clear of the level rail
   const vw = Math.max(80, W - inset - lx), vh = Math.max(80, H - bottom);
   const w = Math.max(1e-6, x1 - x0), h = Math.max(1e-6, y1 - y0);
   const kf = Math.min(vw / (w * (1 + 2 * padFrac)), vh / (h * (1 + 2 * padFrac)));
@@ -1155,8 +1191,11 @@ function fitTransform(x0, y0, x1, y1, padFrac = 0.06, minK = 0, withHint = false
   const ty = h * k > vh ? vh * 0.025 - y0 * k : vh / 2 - (y0 + h / 2) * k;
   return d3.zoomIdentity.translate(tx, ty).scale(k);
 }
+// the list of changes stays open beside the map, so a box that is flown to lands clear of it
+function listRoom(width = W) { return width > 1000 && !chgEl.hidden ? chgEl.offsetLeft + chgEl.offsetWidth : 0; }
 function leftRoom(width) {
   if (width <= 720 || !railEl) return 0;
+  if (listRoom(width)) return listRoom(width) + 14;
   return Math.round(railEl.getBoundingClientRect().right - stage.getBoundingClientRect().left + 14);
 }
 function homeTransform() {
@@ -1189,7 +1228,7 @@ function resize() {
   // shows until it is closed (before the first frame it is still hidden, so its height is estimated)
   const rw = Math.round(r.width) - leftRoom(Math.round(r.width)), rh = Math.round(r.height);
   const hn = document.getElementById('hint');
-  const below = tilesPortrait(rw / Math.max(1, rh)) && !hintOff && !selected ? (hn.offsetHeight || 96) + 20 : 0;
+  const below = tilesPortrait(rw / Math.max(1, rh)) && !hintOff && !chgOn && !selected ? (hn.offsetHeight || 96) + 20 : 0;
   const want = wantAspect(rw, Math.max(1, rh - below));
   const flowing = Math.abs(Math.log(want / worldAspect)) > Math.log(1.15);
   const anchor = flowing && !first && !fitOnResize ? hit(W / 2, H / 2) : null;
@@ -1686,10 +1725,15 @@ function drawBox(n, r, a, ci) {
   if (n.actions && ci < 1) {
     ctx.globalAlpha = a * (1 - ci) * (0.05 + 0.3 * n.actions / STEP_MAX); ctx.fillStyle = TH.accent; ctx.fill(); ctx.globalAlpha = a;
   }
+  const chg = chgOn ? chgRank(n, ci) : 0;
+  if (chg && ci < 1) {  // a changed box is filled, one that depends on it only outlined; a box that only holds some keeps its own color
+    const own = chgHit.has(n) || chgDep.has(n);
+    ctx.globalAlpha = a * (1 - ci) * (own ? (chg === 2 ? 0.34 : 0.08) : n.depth === 0 ? 0 : chg === 2 ? 0.05 : 0); ctx.fillStyle = chg === 2 ? TH.route : TH.accent; ctx.fill(); ctx.globalAlpha = a;
+  }
   if (m > 3) {
-    const lit = capLit && capLit.has(n) && (capHit.has(n) || (n.kids.length && ci < 0.5));
-    ctx.strokeStyle = lit ? TH.accent : colorMode === 'status' && n.status && TH.st[n.status] ? TH.st[n.status] : strokeOf(n);
-    ctx.lineWidth = lit ? 2 : n.depth === 0 ? 1.6 : 1;
+    const lit = chg || capLit && capLit.has(n) && (capHit.has(n) || (n.kids.length && ci < 0.5));
+    ctx.strokeStyle = chg === 2 ? TH.route : lit ? TH.accent : colorMode === 'status' && n.status && TH.st[n.status] ? TH.st[n.status] : strokeOf(n);
+    ctx.lineWidth = chg ? (m < 14 ? 1 : chg === 2 ? 2.4 : 1.6) : lit ? 2 : n.depth === 0 ? 1.6 : 1;
     const src = n.mark ? 'code' : n.source || 'code';  // a mark keeps a solid edge: a dashed one would blur it
     if (n.actions === 0) ctx.globalAlpha = a * 0.45;
     else if (src === 'docs') ctx.setLineDash([5, 3.5]); else if (src === 'inferred') ctx.setLineDash([1.5, 3]);
@@ -1719,6 +1763,7 @@ function fmtDate(d) {
 }
 // the tag above a card's title: actions show their date, engagement steps their count
 function tagOf(n) {
+  if (chgOn && chgTag(n)) return chgTag(n);
   if (capCount && n.kids.length && capCount.get(n)) return `${capCount.get(n)} with ${capFocus}`;
   if (n.tag) return n.tag;
   if (n.actions != null) return n.actions ? `${n.actions} action${n.actions === 1 ? '' : 's'}` : 'no actions';
@@ -1929,7 +1974,7 @@ function drawCard(n, r, a) {
   if (r.h > 58 && r.w > 96) {
     const tg = q2(clamp(m * 0.04, 7.5, 11));
     const bw = isAction(n) || n.procStep || n.actions != null ? 0 : drawBadge(n, x, y, tg * 1.75) + tg * 0.5;
-    drawTag(tagOf(n), x + bw, y, tg, capCount && capCount.get(n) ? TH.accent : n.actions != null ? TH.ink2 : TH.ink3);
+    drawTag(tagOf(n), x + bw, y, tg, chgOn && chgRank(n, 0) === 2 ? TH.route : (chgOn ? chgRank(n, 0) : capCount && capCount.get(n)) ? TH.accent : n.actions != null ? TH.ink2 : TH.ink3);
     if (n.status) statusDot(n, r.x + r.w - padX - tg * 0.5, y + tg * 0.85, tg * 0.42);
     y += tg * 1.75 + clamp(m * 0.03, 3, 10);
   }
@@ -2041,7 +2086,11 @@ function drawAppCardText(n, r, a, m) {
     const st = n.depth === 0 && n.kind === 'app'
       ? `${fmt(n.desc)} parts · ${fmt(n.statEdges)} connections · ${fmt(n.statCross)} reach outside`
       : `${fmt(n.extCount ?? (n.extCount = NODES.filter(x => x.root === n && x.kind === 'external').length))} services · ${fmt(n.statCross)} connections from the apps`;
-    ctx.fillStyle = TH.ink3; text(fitLine(sk, st, maxW), x, y); y += es * 2.2;
+    // with a change on the map, the card says how much of it is inside
+    const ch = chgOn && chgTag(n);
+    if (ch) { const ks = q2(es * 1.15), kk = setFont('body', ks, 700); ctx.fillStyle = chgRank(n, 0) === 2 ? TH.route : TH.accent; text(fitLine(kk, ch, maxW), x, y); }
+    else { ctx.fillStyle = TH.ink3; text(fitLine(sk, st, maxW), x, y); }
+    y += es * 2.2;
   }
   if (n.kids.length && y + bs * 2 < yMax) {
     const cs = q2(clamp(bs * 0.86, 9, 15));
@@ -2053,7 +2102,8 @@ function drawAppCardText(n, r, a, m) {
       if (cx + w > x + maxW) { cx = x; cy += h + cs * 0.5; }
       if (cy + h > yMax) break;
       rr(cx, cy, w, h, cs * 0.35); ctx.fillStyle = DARK ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.6)'; ctx.fill();
-      ctx.strokeStyle = strokeOf(k); ctx.lineWidth = 1; ctx.stroke();
+      const kc = chgOn ? chgRank(k, 0) : 0;
+      ctx.strokeStyle = kc ? (kc === 2 ? TH.route : TH.accent) : strokeOf(k); ctx.lineWidth = kc ? 1.8 : 1; ctx.stroke();
       ctx.fillStyle = TH.ink2; ctx.textBaseline = 'middle'; text(s, cx + cs * 0.7, cy + h / 2 + 0.5); ctx.textBaseline = 'top';
       cx += w + cs * 0.5;
     }
@@ -2065,6 +2115,22 @@ function drawAppCardText(n, r, a, m) {
 const edgeOn = Object.assign({ flow: true, net: true, data: true, life: true, meta: false, idea: false }, store.get('edges', {}));
 let hover = null, selected = null;
 let capFocus = null, capHit = null, capLit = null, capCount = null;
+// the change being shown: the boxes it touches, the boxes that depend on them, how many of each a box
+// holds, and the connections from one to the other
+let chgOn = false, chgHit = new Map(), chgDep = new Map(), chgIn = new Map(), chgEdges = new Set();
+// 2 for a box the change touches (or a closed box holding one), 1 for one that depends on it, else 0
+function chgRank(n, ci) {
+  if (chgHit.has(n)) return 2;
+  const c = n.kids.length && ci < 0.5 && chgIn.get(n);
+  return c && c[0] ? 2 : chgDep.has(n) || c ? 1 : 0;
+}
+function chgTag(n) {
+  const x = chgHit.get(n), d = chgDep.get(n);
+  if (x) return x.change;
+  if (d) return d.hop === 1 ? 'depends on the change' : `${d.hop} connections away`;
+  const c = n.kids.length && chgIn.get(n);
+  return c ? [c[0] && `${c[0]} changed`, c[1] && `${c[1]} affected`].filter(Boolean).join(', ') : '';
+}
 let hotEdges = [];
 function anchorPt(r, tx, ty) {
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = tx - cx, dy = ty - cy;
@@ -2259,8 +2325,11 @@ function planEdges() {
   const f = focusNode();
   for (const e of EDGES) {
     const crosses = f && isAnc(f, e.s) !== isAnc(f, e.t);
+    // with a change on the map, its own connections show and the others step aside
+    const ofChange = chgOn && chgEdges.has(e);
+    if (chgOn && !ofChange && !crosses) continue;
     // a hidden idea stays hidden even for a focused box; every other kind shows where it crosses the focus
-    if (!edgeOn[e.cat] && (e.idea || !(crosses && (e.cat !== 'meta' || !f.kids.length || f.kind === 'test' || f.kind === 'doc')))) continue;
+    if (!edgeOn[e.cat] && !ofChange && (e.idea || !(crosses && (e.cat !== 'meta' || !f.kids.length || f.kind === 'test' || f.kind === 'doc')))) continue;
     const a = rep(e.s), b = rep(e.t);
     if (a === b || isAnc(a, b) || isAnc(b, a)) continue;
     const key = a.tok + '>' + b.tok + (e.idea ? '>idea' : '');  // ideas never bundle with real connections
@@ -2300,7 +2369,7 @@ function drawEdges() {
   const lines = [];
   const plan = (g, hot) => {
     // a strip's marks say where they landed by their lane: their lines show only when one is in focus
-    if (!hot && (!overview || g.a.root.strip || g.b.root.strip)) return;
+    if (!hot && !chgOn && (!overview || g.a.root.strip || g.b.root.strip)) return;
     const ra = scr(g.a), rb = scr(g.b);
     const va = onScreen(ra), vb = onScreen(rb);
     if (!hot && ((!va && !vb) || encloses(g.a, ra) || encloses(g.b, rb))) return;
@@ -2308,7 +2377,7 @@ function drawEdges() {
     for (const k in g.cats) if (g.cats[k] > best) { best = g.cats[k]; cat = k; }
     const L = { g, hot, cat, va, vb, n: lines.length };
     L.w = clamp(1 + Math.log2(g.n) * 0.3, 1, 2.2) + (hot ? 0.4 : 0);
-    L.a = hot ? 0.9 : (quiet ? 0.035 : anyHot ? 0.06 : baseA);
+    L.a = hot ? 0.9 : (quiet ? 0.035 : anyHot ? 0.06 : chgOn ? Math.max(baseA, 0.34) : baseA);
     // an idea: thin, dashed and lighter than a focused line, but legible once someone turns the layer on
     if (cat === 'idea') { L.w = hot ? 1.6 : 1.4; L.a = hot ? 0.7 : (quiet ? 0.035 : anyHot ? 0.1 : 0.55); }
     const rt = routeOf(g.a, g.b);
@@ -2538,6 +2607,7 @@ function drawMinimap() {
   const vx = (view.x0 - WORLD.x0) * s, vy = (view.y0 - WORLD.y0) * s, vw = (view.x1 - view.x0) * s, vh = (view.y1 - view.y0) * s;
   mctx.strokeStyle = TH.accent; mctx.lineWidth = 1.6; mctx.fillStyle = 'transparent';
   mctx.strokeRect(clamp(vx, -2, cw), clamp(vy, -2, ch), Math.max(3, Math.min(vw, cw - vx)), Math.max(3, Math.min(vh, ch - vy)));
+  if (chgOn) for (const n of chgHit.keys()) { mctx.fillStyle = TH.route; mctx.beginPath(); mctx.arc(((n.x0 + n.x1) / 2 - WORLD.x0) * s, ((n.y0 + n.y1) / 2 - WORLD.y0) * s, 2.2, 0, Math.PI * 2); mctx.fill(); }
   if (selected) { const n = selected; mctx.fillStyle = TH.accent; mctx.beginPath(); mctx.arc(((n.x0 + n.x1) / 2 - WORLD.x0) * s, ((n.y0 + n.y1) / 2 - WORLD.y0) * s, 2.6, 0, Math.PI * 2); mctx.fill(); }
   $('#mini-scale').textContent = '×' + (T.k / kFit < 10 ? (T.k / kFit).toFixed(1) : fmt(Math.round(T.k / kFit)));
   $('#mini-count').textContent = fmt(visibleCount) + ' in view';
@@ -2668,7 +2738,7 @@ function updateRail() {
     $('#where-lv').textContent = levelLabel(lv);
     $('#where-nm').textContent = here ? here.name : locTitle() || 'Everything';
   }
-  const showHint = lv === 0 && !flow && !hintOff && !selected && dockEl.hidden;
+  const showHint = lv === 0 && !flow && !hintOff && !selected && dockEl.hidden && !chgOn;
   if (hintEl.hidden === showHint) hintEl.hidden = !showHint;
   const crumbNodes = selected ? pathOf(selected) : opened;
   const key = crumbNodes.map(n => n.tok).join('/') + (selected ? '*' : '');
@@ -2850,6 +2920,7 @@ function renderPanel(n) {
   let h = `<div class="p-title"><div class="tags">${tags.join('')}</div><h2>${esc(n.name)}</h2>${n.sub ? `<div class="file">${esc(n.id.startsWith('f:') ? n.id.slice(2).split('#')[0] : n.sub)}</div>` : ''}</div>`;
   if (n.depth === 0 && n.provenance) h += `<div class="tags"><span class="tag ${n.status === 'unknown' ? 'st-partial' : (n.source === 'docs' ? 'st-built' : 'st-live')}">${esc(n.provenance)}</span></div>`;
   if (n.summary) h += `<p class="p-summary">${esc(n.summary)}</p>`;
+  if (CHANGES) h += changeNote(n);
   if (n.message && n.status === 'unknown') h += `<p class="p-detail">${esc(n.message)}</p>`;
   if (n.detail) h += `<p class="p-detail">${esc(n.detail)}</p>`;
   if (n.capabilities && n.capabilities.length) h += `<section class="p-sec"><h3>Capabilities</h3><div class="tags">${n.capabilities.map(c => `<button class="tag" type="button" data-cap="${esc(c)}" aria-pressed="${c === capFocus}" title="Highlight every action with this capability">${esc(c)}</button>`).join('')}</div></section>`;
@@ -2873,6 +2944,7 @@ function renderPanel(n) {
 pBody.addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
+  if (b.dataset.chg) { const x = byTok.get(b.dataset.chg); if (x) { select(x); flyTo(x); } return; }
   if (b.dataset.cap) return setCap(b.dataset.cap === capFocus ? null : b.dataset.cap);
   if (b.id === 'p-zoom') return flyTo(selected);
   if (b.id === 'p-parent') return flyTo(selected.p);
@@ -2892,6 +2964,7 @@ $('#p-close').addEventListener('click', () => select(null));
 
 // ---------- capability highlight: the actions tagged with one capability, across every engagement
 function setCap(c, opts = {}) {
+  if (chgOn) stopChanges();
   capFocus = c || null; capHit = capLit = capCount = null;
   if (capFocus) {
     capHit = new Set(NODES.filter(n => (n.capabilities || []).includes(capFocus)));
@@ -3014,6 +3087,7 @@ function showFeature(f) {
   const hits = new Set(fBoxes(f));
   if (!hits.size) return;
   openFeatures(false);
+  if (chgOn) stopChanges();
   capFocus = f.name; capHit = hits; capLit = new Set(); capCount = new Map();
   for (const n of capHit) for (const x of pathOf(n)) { capLit.add(x); if (x !== n) capCount.set(x, (capCount.get(x) || 0) + 1); }
   $('#capbar .lbl').textContent = 'Feature';
@@ -3047,6 +3121,121 @@ if (FEATS.length) {
   });
   new ResizeObserver(() => requestAnimationFrame(drawFeatureLines)).observe(fviewEl);
 }
+// ============================================================ changes
+// the report of pipeline/changes.py, in the page that its --page writes: the boxes a code change touches
+// and what depends on them, lit on the map beside a list that flies to each
+const CHANGES = DATA.changes && Array.isArray(DATA.changes.touched) ? DATA.changes : null;
+const chgBody = $('#chg-body');
+let chgNear = false;   // only what depends on the change directly
+const nBoxes = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+function lightChanges() {
+  chgHit = new Map(); chgDep = new Map(); chgIn = new Map(); chgEdges = new Set();
+  for (const x of CHANGES.touched) { const n = byId.get(x.id); if (n) chgHit.set(n, x); }
+  for (const x of CHANGES.affected || []) { const n = byId.get(x.id); if (n && (!chgNear || x.hop === 1)) chgDep.set(n, x); }
+  capLit = new Set(); capHit = new Set([...chgHit.keys(), ...chgDep.keys()]);
+  for (const n of capHit) for (const x of pathOf(n)) {
+    capLit.add(x);
+    if (x === n) continue;
+    if (!chgIn.has(x)) chgIn.set(x, [0, 0]);
+    chgIn.get(x)[chgHit.has(n) ? 0 : 1]++;
+  }
+  // the connections on the way back to the change: each one step closer to a touched box (or to its file)
+  const files = new Set();
+  for (const x of chgDep.values()) if (x.names_only_the_file) { const n = byId.get(x.through); if (n) for (const a of pathOf(n)) files.add(a); }
+  for (const e of EDGES) {
+    const from = chgDep.get(e.s); if (!from || e.idea) continue;
+    const to = chgDep.get(e.t), at = chgHit.has(e.t) ? 0 : to ? to.hop : from.names_only_the_file && files.has(e.t) ? 0 : 99;
+    if (at < from.hop) chgEdges.add(e);
+  }
+}
+// the bar over the map says what is lit while the list is closed
+function syncChangeBar() {
+  if (!chgOn) return;
+  $('#capbar .lbl').textContent = 'Changes';
+  $('#cap-name').textContent = `${fmt(chgHit.size)} changed`;
+  $('#cap-counts').textContent = `${fmt(chgDep.size)} ${chgDep.size === 1 ? 'depends' : 'depend'} on ${chgHit.size === 1 ? 'it' : 'them'}`;
+  $('#capbar').hidden = !chgEl.hidden;
+}
+function stopChanges() {
+  chgOn = false; chgEl.hidden = true; capHit = capLit = capCount = null; $('#capbar').hidden = true;
+  $('#btn-changes').setAttribute('aria-pressed', 'false');
+}
+function showChanges(on, list = true) {
+  if (!CHANGES) return;
+  closePops(); openFeatures(false);
+  if (!on) { stopChanges(); requestRender(); return; }
+  if (flow) endFlow();
+  if (capFocus) setCap(null);
+  openDock(false);
+  chgOn = true; lightChanges(); renderChanges();
+  chgEl.hidden = !list; syncChangeBar();
+  $('#btn-changes').setAttribute('aria-pressed', 'true');
+  if (selected) renderPanel(selected);
+  requestRender();
+}
+const chgRow = (n, title, count, subs = []) => `<li><button class="ins-row" type="button" ${n ? `data-go="${n.tok}"` : 'disabled'}><span class="t">${title}</span><span class="n">${count}</span>${
+  subs.filter(Boolean).map(s => s.startsWith('<') ? s : `<span class="sub">${s}</span>`).join('')}</button></li>`;
+const stillNamed = x => x.still_named_in && x.still_named_in.length ? `<span class="sub gone"><b>Old name still used in</b> ${esc(x.still_named_in.slice(0, 3).join(', '))}${x.still_named_in.length > 3 ? ` and ${x.still_named_in.length - 3} more` : ''}</span>` : '';
+const chgWhat = x => cap1(x.change) + (x.sure === false ? ', not sure' : '');
+function renderChanges() {
+  const C = CHANGES, all = C.affected || [], near = all.filter(x => x.hop === 1).length;
+  const sec = (title, n, body) => `<section class="p-sec"><h3><span>${title}</span><span>${fmt(n)}</span></h3>${body}</section>`;
+  // a long list folds, so the sections under it stay in reach
+  const fold = (title, n, body) => n <= 8 ? sec(title, n, body) : `<details class="cg-area"><summary><span>${title}</span><span>${fmt(n)}</span></summary>${body}</details>`;
+  const list = rows => `<ul class="ins-list">${rows.join('')}</ul>`;
+  let h = '<section class="p-sec">';
+  for (const r of C.repositories || [])
+    h += `<p class="about">${(C.repositories.length > 1 ? esc(r.repository) + ': ' : '')}<code>${esc(r.compared_with || r.from)}</code> to <code>${esc(r.to)}</code>${
+      r.commits_since_the_map ? `. The map is ${nBoxes(r.commits_since_the_map, 'commit', 'commits')} older than where this starts` : ''}</p>`;
+  h += `<div class="cg-key" style="margin-top:10px"><span><i class="cg-i hit"></i>${nBoxes(chgHit.size, 'box', 'boxes')} changed</span><span><i class="cg-i"></i>${fmt(chgDep.size)} ${chgDep.size === 1 ? 'depends' : 'depend'} on ${chgHit.size === 1 ? 'it' : 'them'}</span></div>`;
+  if (near && near < all.length) h += `<div class="lg-row" style="margin-top:10px"><label><input type="checkbox" id="chg-near" ${chgNear ? 'checked' : ''}><span>Only direct dependents (${fmt(near)})</span></label></div>`;
+  h += '</section>';
+  if (C.touched.length) h += sec('Changed, and how many use it', C.touched.length, list(C.touched.map(x => { const n = byId.get(x.id);
+    return chgRow(n, esc(x.name || x.id), fmt(x.used_by || 0), [chgWhat(x) + (n && n.p ? ` · ${esc(n.p.name)}` : ''), stillNamed(x)]); })));
+  else h += '<p class="about">No box on the map cites a line of this change.</p>';
+  if (C.touched.some(x => x.sure === false)) h += '<p class="about">Not sure: those lines had already changed since the map was made, so the box is the best match.</p>';
+  // what depends on it, by area, the biggest first
+  const areas = new Map();
+  for (const [n, x] of chgDep) { const a = pathOf(n)[Math.min(1, n.depth)]; if (!areas.has(a)) areas.set(a, []); areas.get(a).push([n, x]); }
+  if (areas.size) h += sec('Depends on the change', chgDep.size, [...areas].sort((a, b) => b[1].length - a[1].length).map(([a, rows], i) =>
+    `<details class="cg-area" ${i === 0 && rows.length <= 12 ? 'open' : ''}><summary><span>${esc(a.name)}${a.p && ROOTS.length > 1 ? ` <small style="font-weight:400;color:var(--ink-3)">${esc(a.p.name)}</small>` : ''}</span><span>${fmt(rows.length)}</span></summary>${
+      list(rows.slice(0, 200).map(([n, x]) => { const via = byId.get(x.through);
+        return chgRow(n, esc(n.name), '', [`${esc(x.label || x.kind || 'uses')} ${esc(via ? via.name : x.through)}${x.hop > 1 ? ` · ${x.hop} away` : ''}`]); }))}${
+      rows.length > 200 ? `<p class="about">and ${fmt(rows.length - 200)} more</p>` : ''}</details>`).join(''));
+  const ends = (x, sub) => { const n = byId.get(x.from.id); return chgRow(n, `${esc(x.from.name || x.from.id)} → ${esc(x.to.name || x.to.id)}`, '', sub); };
+  if (C.crosses_apps) h += fold('Between applications', C.crosses_apps.length, list(C.crosses_apps.map(x => ends(x, [`${esc(x.from.app)} → ${esc(x.to.app)}: ${esc(x.label || x.kind)}`, x.evidence && esc(x.evidence)]))));
+  if (C.connections_to_check) h += fold('Connections to check', C.connections_to_check.length, '<p class="about" style="margin-bottom:6px">The line that shows each of these is in the change.</p>' +
+    list(C.connections_to_check.map(x => ends(x, [esc(x.label || x.kind), esc(x.evidence)]))));
+  const feats = [...(C.features || []).map(f => [f, 'touched']), ...(C.features_downstream || []).map(f => [f, 'further on'])];
+  if (feats.length) h += sec('Features', feats.length, `<div class="kids">${feats.map(([f, w]) => `<button class="kid" type="button" data-feat="${esc(f.id)}">${esc(f.name)} <small>${w}</small></button>`).join('')}</div>`);
+  if (C.flows) h += sec('Flows', C.flows.length, `<div class="kids">${C.flows.map(f => `<button class="kid" type="button" data-flow="${esc(f.id)}">${esc(f.name)} <small>step ${f.steps.join(', ')}</small></button>`).join('')}</div>`);
+  if (C.tests) h += fold('Tests that cover it', C.tests.length, list(C.tests.map(x => { const n = byId.get(x.id), c = byId.get(x.covers); return chgRow(n, esc(x.name || x.id), '', [c ? `covers ${esc(c.name)}` : '']); })));
+  if (C.new_files) h += fold('New files, not on the map yet', C.new_files.length, list(C.new_files.map(x => { const n = x.would_sit_in && byId.get(x.would_sit_in.id); return chgRow(n, esc(x.path), '', [n ? `belongs in ${esc(n.name)}` : '']); })));
+  if (C.not_on_map) h += sec('Changed, but not on the map', C.not_on_map.length, `<p class="about">${C.not_on_map.slice(0, 40).map(esc).join(', ')}${C.not_on_map.length > 40 ? ` and ${C.not_on_map.length - 40} more` : ''}</p>`);
+  chgBody.innerHTML = h;
+}
+// in a box's details: what the change did to it, or how it depends on the change
+function changeNote(n) {
+  const x = CHANGES.touched.find(t => t.id === n.id), d = !x && (CHANGES.affected || []).find(t => t.id === n.id);
+  if (!x && !d) return '';
+  const via = d && byId.get(d.through);
+  return `<section class="p-sec"><h3>In this change</h3><p class="p-detail" style="margin:0">${x
+    ? `${chgWhat(x)}${x.files && x.files.length ? ` in ${esc(x.files.join(', '))}` : ''}.${x.still_named_in ? ` The old name is still used in ${esc(x.still_named_in.slice(0, 6).join(', '))}${x.still_named_in.length > 6 ? ` and ${x.still_named_in.length - 6} more files` : ''}.` : ''}`
+    : `Not changed itself. It ${esc(d.label || d.kind || 'uses')} ${via ? `<button class="tag" type="button" data-chg="${via.tok}">${esc(via.name)}</button>` : esc(d.through)}${
+      d.hop > 1 ? `, ${d.hop} connections from the change` : ', which the change touches'}${d.evidence ? ` (${esc(d.evidence)})` : ''}.`}</p></section>`;
+}
+if (CHANGES) {
+  $('#btn-changes').hidden = false;
+  $('#btn-changes').addEventListener('click', () => showChanges(!chgOn || chgEl.hidden));
+  $('#chg-close').addEventListener('click', () => { chgEl.hidden = true; syncChangeBar(); });
+  chgBody.addEventListener('change', ev => { if (ev.target.id !== 'chg-near') return; chgNear = ev.target.checked; lightChanges(); renderChanges(); $('#chg-near').focus(); requestRender(); });
+  chgBody.addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.go) { const n = byTok.get(b.dataset.go); if (n) { select(n); flyTo(n); } }
+    else if (b.dataset.flow) startFlow(b.dataset.flow);
+    else if (b.dataset.feat && FBY.has(b.dataset.feat)) showFeature(FBY.get(b.dataset.feat));
+  });
+}
 $('#p-up').addEventListener('click', () => { if (selected && selected.p) { const p = selected.p; select(p); flyTo(p); } });
 
 // ============================================================ search
@@ -3075,7 +3264,7 @@ function doSearch(qs) {
   results = scored.slice(0, 40).map(s => s[1]);
 }
 // commands: the search field also runs flow, replay, theme, export, home and level
-const CMD_WORDS = ['flow', 'replay', 'theme', 'export', 'home', 'level', 'boundaries'];
+const CMD_WORDS = ['flow', 'replay', 'theme', 'export', 'home', 'level', 'boundaries', 'changes'];
 let cmds = [];
 function commandsFor(q) {
   const m = /^\s*([a-z]+)(?:\s+(.*))?$/i.exec(q); if (!m) return [];
@@ -3089,6 +3278,7 @@ function commandsFor(q) {
     { label: 'export svg', sub: 'save this view as an SVG drawing: boxes, labels and connections', run: exportSvg }]
     .filter(c => !al || c.label.endsWith(al));
   if (w === 'home') return [{ label: 'home', sub: 'show everything', run: () => go(homeTransform()) }];
+  if (w === 'changes') return CHANGES ? [{ label: 'changes', sub: 'what the code change touches, and what depends on it', run: () => showChanges(true) }] : [];
   if (w === 'boundaries') return [{ label: 'boundaries', sub: 'scope, evidence, risks and decisions', run: () => openDock(true) }];
   return Array.from({ length: LEVEL_COUNT }, (_, i) => ({ l: levelLabel(i), i }))
     .filter(({ l, i }) => !al || l.toLowerCase().startsWith(al) || String(i + 1) === al)
@@ -3145,6 +3335,7 @@ let replay = null, replayTimer = 0;
 function startFlow(id, opts = {}) {
   const f = FLOWS.find(x => x.id === id); if (!f) return;
   closePops(); select(null);
+  if (chgOn) stopChanges();
   flow = f; flowStep = 0; fcEl.hidden = false;
   replay = opts.replay ? { paused: !!REDUCED, max: 0 } : null;
   showStep();
@@ -3418,7 +3609,7 @@ function renderDock() {
   dockBody.innerHTML = h;
 }
 function openDock(open = dockEl.hidden) {
-  if (open) { renderDock(); dockEl.hidden = false; } else dockEl.hidden = true;
+  if (open) { chgEl.hidden = true; syncChangeBar(); renderDock(); dockEl.hidden = false; } else dockEl.hidden = true;
   $('#btn-bounds').setAttribute('aria-pressed', String(!dockEl.hidden));
 }
 $('#btn-bounds').addEventListener('click', () => openDock());
@@ -3715,6 +3906,7 @@ document.addEventListener('keydown', ev => {
     if (flow) return endFlow();
     if (capFocus) return setCap(null);
     if (selected) return select(null);
+    if (chgOn) return showChanges(false);
     if (!dockEl.hidden) return openDock(false);
     return;
   }
@@ -3751,6 +3943,7 @@ const mapName = $('#map-name'), ownName = (META.title || '').replace(/\s*\bTopo$
 if (VIEWS.length <= 1 && ownName && ownName !== 'Topo') { mapName.textContent = ownName; mapName.hidden = false; }
 renderFlows();
 hintEl.hidden = hintOff;
+if (CHANGES) showChanges(true, stage.clientWidth > 720);
 const FEATURED = FLOWS.filter(f => f.featured);
 hintFlows.innerHTML = (FEATURED.length ? `<button type="button" class="replay" data-replay="${esc(FEATURED[0].id)}" title="Play ${esc(FEATURED[0].name)} step by step on its own">Replay</button>` : '') +
   FEATURED.slice(0, 3).map(f => `<button type="button" data-flow="${esc(f.id)}">${esc(f.short || f.name)}</button>`).join('');
@@ -3787,6 +3980,7 @@ if (kept && (!start || start.tok === kept.sel) && (!kept.tok || byTok.has(kept.t
 else if (start) setTimeout(() => { select(start); if (start.mark) go(homeTransform(), 0); else flyTo(start, { dur: 0 }); }, 0);
 window.__topo = { byId, NODES, EDGES, FLOWS, flyTo: id => flyTo(byId.get(id)), select: id => select(byId.get(id)), state: () => ({ k: T.k, x: T.x, y: T.y, w: W, h: H, kFit, level: lastRail, visible: visibleCount, aspect: worldAspect }), startFlow, goHome: () => go(homeTransform(), 0), zoomTo: (id, dur = 0) => flyTo(byId.get(id), { dur }), highlight: c => setCap(c, { fly: false }),
   stats: () => Object.fromEntries(STATS.map(x => [x.id, x.n])), particles: () => particles, frames: () => frame,
+  changes: () => ({ on: chgOn, hit: chgHit.size, dep: chgDep.size, edges: chgEdges.size, lit: capLit ? capLit.size : 0 }),
   openDock, exportBlob: async () => { const b = await exportBlob(); return b && { size: b.size, type: b.type, name: exportName() }; },
   exportSvg: () => exportSvgText(), SvgContext, hatchPattern,
   replay: id => startFlow(id || (FEATURED[0] && FEATURED[0].id), { replay: true }), flowState: () => ({ on: !!flow, step: flowStep, replay: !!replay, log: $('#fc-log').children.length }), location: () => locLine() };

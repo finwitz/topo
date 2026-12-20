@@ -400,6 +400,81 @@ const LAUNCH_SKIP_CODE = 77;
     if (cut.length) failed = true;
     await ctx.close();
   }
+  // the Changes view, on a page with a made-up change to this map's own boxes (changes.py --page writes the
+  // real ones): it opens lit, its list flies to a box, the filter and the close buttons work, and Escape ends it
+  {
+    const html = fs.readFileSync(page_, 'utf8'), mark = '<script type="application/json" id="topo-data">';
+    const at = html.indexOf(mark) + mark.length, end = html.indexOf('</script>', at);
+    const data = JSON.parse(html.slice(at, end));
+    const name = new Map(data.nodes.map(n => [n.id, n.name])), holds = new Set(data.nodes.map(n => n.parent));
+    const into = new Map();
+    for (const e of data.edges) if (e.kind !== 'tests' && e.status !== 'idea' && e.from !== e.to) { if (!into.has(e.to)) into.set(e.to, []); into.get(e.to).push(e); }
+    const [hit] = data.nodes.filter(n => n.parent && !holds.has(n.id) && into.has(n.id)).sort((a, b) => into.get(b.id).length - into.get(a.id).length);
+    if (hit) {
+      const dep = new Map();
+      let ring = [hit.id];
+      for (const hop of [1, 2]) {
+        const next = [];
+        for (const x of ring) for (const e of into.get(x) || []) if (e.from !== hit.id && !dep.has(e.from)) { dep.set(e.from, { id: e.from, name: name.get(e.from), hop, through: x, kind: e.kind, label: e.label, evidence: e.evidence }); next.push(e.from); }
+        ring = next;
+      }
+      const direct = [...dep.values()].filter(x => x.hop === 1).length;
+      data.changes = { map: 'smoke', summary: '', repositories: [{ repository: 'smoke', compared_with: 'main', from: '0123456789ab', to: 'the files on disk' }],
+        files: [], touched: [{ id: hit.id, name: hit.name, change: 'removed or renamed', used_by: direct, files: ['src/<a>.py'], still_named_in: ['src/b.py'] }], affected: [...dep.values()],
+        new_files: [{ path: 'src/<img src=x onerror=boom()>.py', would_sit_in: { id: hit.parent } }], not_on_map: ['README.md'] };
+      const file = path.resolve(out, 'changes.html');
+      fs.writeFileSync(file, html.slice(0, at) + JSON.stringify(data).replace(/<\//g, '<\\/') + html.slice(end));
+      const problems = [];
+      for (const [label, viewport, phone] of [['desktop', { width: 1440, height: 860 }, false], ['phone', { width: 390, height: 780 }, true]]) {
+        const ctx = await browser.newContext({ viewport, ...(phone ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true } : {}) });
+        const page = await ctx.newPage();
+        const bad = s => problems.push(`${label}: ${s}`);
+        page.on('console', m => { if (['error', 'warning'].includes(m.type())) bad(m.text()); });
+        page.on('pageerror', e => bad('page error: ' + e.message));
+        if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
+        await page.goto('file://' + file);
+        await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+        await page.waitForTimeout(500);
+        const look = () => page.evaluate(() => ({ ...window.__topo.changes(), list: !document.getElementById('chg').hidden, bar: !document.getElementById('capbar').hidden && document.getElementById('capbar').innerText.replace(/\s+/g, ' '),
+          wide: document.documentElement.scrollWidth > innerWidth || document.getElementById('chg-body').scrollWidth > document.getElementById('chg-body').clientWidth + 1 }));
+        const first = await look();
+        if (!first.on || first.hit !== 1 || first.dep !== dep.size || !first.edges) bad(`opens with ${JSON.stringify(first)} for ${dep.size} dependents`);
+        if (first.list === phone) bad(phone ? 'the list covers the map at first' : 'the list is closed at first');
+        if (phone) { if (!/1 changed/.test(first.bar || '')) bad(`the bar reads ${first.bar}`); await page.click('#btn-changes'); await page.waitForTimeout(200); }
+        await page.screenshot({ path: path.join(out, `changes-${label}.png`) });
+        if ((await look()).wide) bad('the list scrolls sideways');
+        if (await page.evaluate(() => document.querySelectorAll('#chg-body img').length)) bad('a file name is read as HTML');
+        if (direct < dep.size) {
+          await page.click('#chg-near');
+          const near = await look();
+          if (near.dep !== direct) bad(`${near.dep} direct dependents of ${direct}`);
+          await page.click('#chg-near');
+        }
+        await page.click('#chg-body .ins-row[data-go]');
+        await page.waitForTimeout(1000);
+        const note = await page.evaluate(() => document.getElementById('p-body').innerText);
+        if (!/In this change/i.test(note) || !/Removed or renamed/.test(note)) bad('a changed box does not say so in its details');
+        await page.screenshot({ path: path.join(out, `changes-${label}-box.png`) });
+        await page.keyboard.press('Escape');
+        await page.click('#chg-close');
+        const closed = await look();
+        if (!closed.on || closed.list || !closed.bar) bad(`closing the list leaves ${JSON.stringify(closed)}`);
+        await page.keyboard.press('Escape');
+        const ended = await look();
+        if (ended.on || ended.lit || ended.bar) bad(`Escape leaves ${JSON.stringify(ended)}`);
+        await page.click('#btn-changes');
+        if (!(await look()).on) bad('the button does not bring the changes back');
+        if (!phone) for (let w = 721; w <= 1761; w += 40) {
+          await page.setViewportSize({ width: w, height: 860 });
+          await page.waitForTimeout(40);
+          if (await page.evaluate(() => { const b = document.querySelector('header.bar'); return b.scrollWidth > b.clientWidth + 1 || [...b.querySelectorAll('button')].some(e => e.offsetParent && e.getBoundingClientRect().right > innerWidth + 0.5); })) bad(`tools cut off at ${w}px`);
+        }
+        await ctx.close();
+      }
+      console.log(`changes: ${problems.length ? 'FAILED ' + problems.join(' | ') : `one changed box and ${dep.size} that depend on it, listed, lit and put away again`}`);
+      if (problems.length) failed = true;
+    }
+  }
   await browser.close();
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -1,12 +1,17 @@
 """What a code change touches on a map, and what depends on that: from git and the finished map, no agent.
 
-usage: python3 -I pipeline/changes.py MAP_DIR [--base REF] [--head REF] [--folder DIR] [--depth N] [--out changes.json]
+usage: python3 -I pipeline/changes.py MAP_DIR [--base REF] [--head REF] [--folder DIR] [--depth N]
+                                      [--out changes.json] [--page [PAGE.html]]
 
 With no options it reads the work in progress: the commits on the current branch since it left the
 default branch, plus what isn't committed yet, new files included. --base names another branch, tag or
 commit to compare with (from where the two parted, as a pull request does); --head compares a commit
 instead of the files on disk; --folder is the checkout to read when it isn't the clone in clones.json
 (a git worktree, or your own clone of a repository the map was made from by URL).
+
+--page writes a copy of the map's page with the change on it, for the viewer's Changes view: the touched
+boxes filled, what depends on them outlined, the rest dimmed, and a list that flies to each. It goes to
+dist/changes.html in the map's folder, beside the map's own page, unless you name another file.
 
 It reports:
 
@@ -27,7 +32,7 @@ taken to run until the next box in the file.
 It knows the connections the map has. A caller the mapping agents missed is missing here too, so for a
 symbol that others use, search the code as well.
 
-Read-only: nothing is written in the repository, not even git's index.
+Nothing is written in the repository, not even git's index.
 """
 import argparse
 import json
@@ -452,6 +457,7 @@ def some(rows, limit):
 def report(m, found, limit=25):
     """The same, as the JSON that the map server answers with and --out writes"""
     touched, affected = found["touched"], found["affected"]
+    few = END if limit == END else 12   # shorter lists, unless the whole report is asked for
     uses = Counter(a["through"] for a in affected.values() if a["hop"] == 1)
     top = {nid: (m.above(nid) or [nid])[-1] for nid in [*touched, *affected]}
     home = {top[nid] for nid in touched}
@@ -482,13 +488,13 @@ def report(m, found, limit=25):
     order = sorted(touched, key=lambda i: (RANK[touched[i]["why"]], -uses[i], i))
     out["touched"] = some([m.brief(i) | {"in": m.trail(i), "change": touched[i]["why"], "used_by": uses[i]}
                            | ({} if touched[i]["sure"] else {"sure": False}) | {"files": touched[i]["files"][:5]}
-                           | ({"still_named_in": some(touched[i]["still"], 15)} if touched[i].get("still") else {}) for i in order], limit)
+                           | ({"still_named_in": some(touched[i]["still"], few)} if touched[i].get("still") else {}) for i in order], limit)
     # the riskiest first: next to a removed box, then next to a changed one, then further away
     order = sorted(affected, key=lambda i: (affected[i]["hop"], RANK[touched[affected[i]["through"]]["why"]]
                                             if affected[i]["through"] in touched else 0, top[i] in home, i))
     areas = Counter(" > ".join((m.trail(i) or m.nodes[i].get("name") or i).split(" > ")[:2]) for i in affected)
     if areas:
-        out["affected_areas"] = some([{"area": a, "boxes": n} for a, n in areas.most_common()], 12)
+        out["affected_areas"] = some([{"area": a, "boxes": n} for a, n in areas.most_common()], few)
     out["affected"] = some([m.brief(i) | {"in": m.trail(i)} | {k: v for k, v in affected[i].items() if v} for i in order], limit)
     rows = []
     for e, way, hop in sorted(found["crossing"], key=lambda c: (c[2], c[1] != "used by")):
@@ -505,12 +511,12 @@ def report(m, found, limit=25):
     for k in ("features", "features_downstream"):
         if found[k]:
             rows = sorted(found[k].items(), key=lambda kv: (-kv[1], kv[0]))
-            out[k] = some([m.feature_brief(f) | {"boxes": n} for f, n in rows], 12)
+            out[k] = some([m.feature_brief(f) | {"boxes": n} for f, n in rows], few)
     if found["flows"]:
         out["flows"] = some([{"id": f["id"], "name": f.get("name"),
-                              "steps": [i for i, s in enumerate(f["steps"], 1) if s["node"] in touched]} for f in found["flows"]], 12)
+                              "steps": [i for i, s in enumerate(f["steps"], 1) if s["node"] in touched]} for f in found["flows"]], few)
     if found["tests"]:
-        out["tests"] = some([m.brief(i) | {"covers": x} for i, x in found["tests"].items()], 12)
+        out["tests"] = some([m.brief(i) | {"covers": x} for i, x in found["tests"].items()], few)
     if found["new_files"]:
         out["new_files"] = some([{"path": p} | ({"would_sit_in": m.brief(h)} if h else {}) for p, h in found["new_files"]], limit)
     if found["not_on_map"]:
@@ -565,6 +571,24 @@ def show(rep):
                 print("   " + (f"... and {x['more']} more" if isinstance(x, dict) and "more" in x else line(x)))
 
 
+def write_page(m, found, places, out):
+    """The map's page with the change in it, for the viewer's Changes view. A page gets shared, so it says
+    nothing about where the checkouts are on this machine."""
+    import build
+    rep = report(m, found, END)
+    for r in rep["repositories"]:
+        del r["checkout"]
+    for repo, top in places:
+        rep["problems"] = [p.replace(top, repo.get("name") or "the checkout") for p in rep.get("problems", [])]
+    with open(os.path.join(m.folder, "topo-data.json"), encoding="utf-8") as f:
+        data = json.load(f)
+    data["changes"] = rep
+    data["meta"].pop("views", None)   # its links are relative to the map's own page
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(build.page_of(data))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")   # a Windows pipe's default encoding can't write every name
     ap = argparse.ArgumentParser(usage=__doc__)
@@ -574,12 +598,14 @@ def main():
     ap.add_argument("--folder")
     ap.add_argument("--depth", type=int, default=2)
     ap.add_argument("--out")
+    ap.add_argument("--page", nargs="?", const="")
     a = ap.parse_args()
     sys.path.insert(0, HERE)   # -I leaves the script's folder off the path
     import mcp_server
     try:
         m = mcp_server.Map(os.path.realpath(a.map_dir))
-        found = impact(m, checkouts(m, a.folder), a.base, a.head, max(1, min(a.depth, 4)))
+        places = checkouts(m, a.folder)
+        found = impact(m, places, a.base, a.head, max(1, min(a.depth, 4)))
     except (ChangeError, mcp_server.ToolError) as e:
         sys.exit(f"changes: {e}")
     show(report(m, found, 20))
@@ -587,6 +613,10 @@ def main():
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump(report(m, found, END), f, indent=1, ensure_ascii=False)
         print(f"\nreport: {a.out}")
+    if a.page is not None:
+        page = a.page or os.path.join(m.folder, "dist", "changes.html")
+        write_page(m, found, places, page)
+        print(f"\npage: {page}")
 
 
 if __name__ == "__main__":

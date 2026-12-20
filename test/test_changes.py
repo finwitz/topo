@@ -208,7 +208,12 @@ class Changes(unittest.TestCase):
                            input="".join(json.dumps(x) + "\n" for x in msgs), capture_output=True, text=True, env=env, timeout=60, encoding="utf-8")
         res = json.loads(r.stdout.splitlines()[1])["result"]
         self.assertFalse(res["isError"], res)
-        self.assertEqual(self.touched(json.loads(res["content"][0]["text"])), {"f:src/pay.py#charge": "changed"})
+        answer = json.loads(res["content"][0]["text"])
+        self.assertEqual(self.touched(answer), {"f:src/pay.py#charge": "changed"})
+        # the server writes nothing itself; the command it names draws this change on the map
+        self.assertFalse(Path(self.map, "dist").exists())
+        subprocess.run(answer["draw_it_on_the_map"], shell=True, check=True, capture_output=True)
+        self.assertIn('"change":"changed"', Path(self.map, "dist", "changes.html").read_text(encoding="utf-8"))
         other = os.path.join(self.t, "other")
         os.makedirs(other)
         self.git("init", "-q", cwd=other)
@@ -235,6 +240,32 @@ class Changes(unittest.TestCase):
             self.git("config", k, v)
         self.write("src/pay.py", "import bank\n\ndef charge(total):\n    bank.take(1)\n")
         self.assertEqual(self.touched(self.read()), {"f:src/pay.py#charge": "changed"})
+
+    def test_the_page_with_the_change_on_it(self):
+        self.write("src/pay.py", "import bank\n\ndef take(total):\n    bank.take(1)\n")
+        r = subprocess.run([sys.executable, "-I", os.path.join(PIPELINE, "changes.py"), self.map, "--page"],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        page = Path(self.map, "dist", "changes.html").read_text(encoding="utf-8")
+        data = json.loads(page.split('id="topo-data">', 1)[1].split("</script>", 1)[0])
+        self.assertEqual([(x["id"], x["change"]) for x in data["changes"]["touched"]], [("f:src/pay.py#charge", "removed or renamed")])
+        self.assertEqual(len(data["changes"]["affected"]), 2)
+        self.assertEqual(len(data["nodes"]), len(mcp_server.Map(self.map).nodes))
+        self.assertNotIn(json.dumps(self.repo)[1:-1], page)            # a shared page doesn't say where the checkout is
+        self.assertFalse(Path(self.map, "dist", "index.html").exists())   # the map's own page is left as it is
+        elsewhere = os.path.join(self.t, "out", "mine.html")
+        r = subprocess.run([sys.executable, "-I", os.path.join(PIPELINE, "changes.py"), self.map, "--page", elsewhere],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertTrue(os.path.exists(elsewhere), r.stderr)
+
+    def test_a_full_report_leaves_nothing_out(self):
+        self.write("src/pay.py", "import bank\n\ndef take(total):\n    bank.take(1)\n")
+        for i in range(20):
+            self.write(f"src/caller{i}.py", "import pay\npay.charge(1)\n")
+        m = mcp_server.Map(self.map)
+        found = changes.impact(m, changes.checkouts(m))
+        self.assertIn({"more": 9}, changes.report(m, found)["touched"][0]["still_named_in"])
+        self.assertEqual(len(changes.report(m, found, changes.END)["touched"][0]["still_named_in"]), 21)
 
     def test_the_command_line(self):
         self.write("src/pay.py", "import bank\n\ndef charge(total):\n    bank.take(1)\n")

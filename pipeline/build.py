@@ -35,6 +35,9 @@ KEEP = ["id", "parent", "name", "kind", "summary", "detail", "paths", "status", 
         "url", "url_label", "abbrev"]
 
 
+TEMPLATE = os.path.join(HERE, "..", "viewer", "topo.template.html")
+
+
 def strip_line(p):
     return re.sub(r":\d+(?:-\d+)?$", "", p)
 
@@ -49,10 +52,18 @@ def fill_shell(page):
             .replace("<!--__SHELL_SCRIPT__-->", parts["script"].rstrip()))
 
 
+def page_of(data, template=TEMPLATE):
+    """The whole page: the viewer with its shell and the map's data in it"""
+    with open(template, encoding="utf-8") as f:
+        tpl = fill_shell(f.read())
+    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return tpl.replace("__TOPO_TITLE__", html.escape(data["meta"]["title"])).replace("/*__TOPO_DATA__*/", blob)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("map_dir")
-    ap.add_argument("--template", default=os.path.join(HERE, "..", "viewer", "topo.template.html"))
+    ap.add_argument("--template", default=TEMPLATE)
     ap.add_argument("--out")
     ap.add_argument("--views", help="a JSON list of {label, href}, or a config holding one under 'views'")
     a = ap.parse_args()
@@ -264,9 +275,7 @@ def main():
         data.update(feature_tree.embed(data, json.load(open(ftp, encoding="utf-8"))))
     json.dump(data, open(os.path.join(adir, "topo-data.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
-    tpl = fill_shell(open(a.template, encoding="utf-8").read())
-    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    page = tpl.replace("__TOPO_TITLE__", html.escape(meta["title"])).replace("/*__TOPO_DATA__*/", blob)
+    page = page_of(data, a.template)
     os.makedirs(os.path.dirname(out_page), exist_ok=True)
     open(out_page, "w", encoding="utf-8").write(page)
 

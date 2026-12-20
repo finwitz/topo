@@ -208,8 +208,8 @@ Ask in plain words ("what does this branch touch?") and the agent picks the tool
 server reads the maps in `~/topo-maps/` (and the folders listed in `$TOPO_MAPS`), never changes them,
 and says when a clone has moved on since its map was made. With several maps, it answers from the one
 whose clone holds the project you're in: the workspace your client shares with it (its MCP roots, which
-is how it knows under Codex), else the folder the client started it in. It needs only Python and git. Any other MCP client
-(Cursor, Gemini CLI and others) starts it with this in its MCP settings:
+is how it knows under Codex), else the folder the client started it in. It needs only Python and git. Any other
+MCP client (Cursor, Gemini CLI and others) starts it with this in its MCP settings:
 
 ```json
 {"mcpServers": {"topo": {"command": "python3", "args": ["-I", "/path/to/topo/pipeline/mcp_server.py"]}}}
@@ -224,8 +224,15 @@ connections whose evidence changed, and the features and flows involved. It also
 map doesn't show yet. Without Claude Code or Codex, run it yourself:
 
 ```bash
-python3 -I pipeline/changes.py ~/topo-maps/<name> --base main --folder <your checkout>
+python3 -I pipeline/changes.py ~/topo-maps/<name> --base main --folder <your checkout> --page
 ```
+
+`--page` also draws it: a copy of the map's page (`dist/changes.html`, beside the map's own) that opens on the
+**Changes** view. The changed boxes are filled, the boxes that depend on them outlined and the rest dimmed, at
+every zoom, with only the connections that lead to the change. A list beside the map flies to each box, says
+where an old name is still used, and can narrow to direct dependents. Ask your agent to draw the change and
+it runs the same command. The page is one file you can send to a reviewer: like any map page it
+describes the code it was made from, so share it as you would the code.
 
 The map can be older than your branch: the changed lines are carried back to the commit the map was read
 at, and a box whose lines had already changed since is marked as not sure. It works in a git worktree or
