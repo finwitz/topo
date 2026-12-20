@@ -197,21 +197,40 @@ ask a finished map about the code in front of it, in Claude Code and in Codex al
 
 - `topo_owner`: which box owns this file and line, where it sits in the system, and the features it builds
 - `topo_box`: what a box is and does, its files and lines, what it calls and what calls it, its features
-- `topo_connections`: what depends on this and what it depends on, up to four hops (the impact of a change)
+- `topo_changes`: what the change you're making touches and what depends on that, in other applications
+  too: from your branch and uncommitted work, or any two commits
+- `topo_connections`: what depends on this and what it depends on, up to four hops
 - `topo_features`: what the product does, from the Features view: the feature tree (built, partial or
   documents only), one feature's boxes and entry points, and how a roadmap or feature list scores
 - `topo_find`, `topo_flow`, `topo_analysis`: search, walk a guided flow, read the analysis
 
-Ask in plain words ("what depends on the function I'm changing?") and the agent picks the tools. The
+Ask in plain words ("what does this branch touch?") and the agent picks the tools. The
 server reads the maps in `~/topo-maps/` (and the folders listed in `$TOPO_MAPS`), never changes them,
 and says when a clone has moved on since its map was made. With several maps, it answers from the one
 whose clone holds the project you're in: the workspace your client shares with it (its MCP roots, which
-is how it knows under Codex), else the folder the client started it in. It needs only Python. Any other MCP client
+is how it knows under Codex), else the folder the client started it in. It needs only Python and git. Any other MCP client
 (Cursor, Gemini CLI and others) starts it with this in its MCP settings:
 
 ```json
 {"mcpServers": {"topo": {"command": "python3", "args": ["-I", "/path/to/topo/pipeline/mcp_server.py"]}}}
 ```
+
+#### What a change touches
+
+`topo_changes` reads a change from git and places it on the map, with a script and no agent run, so it costs no
+mapping tokens. It names the boxes whose cited lines changed, the symbols removed or renamed and the files that
+still use them, everything that depends on those boxes, the connections between applications on the way, the
+connections whose evidence changed, and the features and flows involved. It also lists the new files the
+map doesn't show yet. Without Claude Code or Codex, run it yourself:
+
+```bash
+python3 -I pipeline/changes.py ~/topo-maps/<name> --base main --folder <your checkout>
+```
+
+The map can be older than your branch: the changed lines are carried back to the commit the map was read
+at, and a box whose lines had already changed since is marked as not sure. It works in a git worktree or
+another clone of the repository, and writes nothing there. It knows the connections the map has, so a
+caller the map missed is missing here too; only for a removed or renamed symbol does it also search your code.
 
 ## What the map does
 
@@ -364,7 +383,7 @@ viewer/topo.template.html    the viewer; map data is injected at build time
 viewer/shell.html            the shell every Topo page shares: theme, top bar and view switch
 pipeline/SCHEMA.md           the slice format mapping agents write
 pipeline/*.py                init, apk (decompiles an Android app package and lists its components), checkout, routes, brief, validate, build, refs, symcheck, depthcheck, finish,
-                             analyze, stack_report, drift, contracts, skim, anonymize, generalize, leakscan,
+                             analyze, stack_report, drift, changes (what a code change touches), contracts, skim, anonymize, generalize, leakscan,
                              settings, depths (depths.json: overview, standard, deep), features (the
                              Features view), mcp_server (the map server for coding agents), unity
                              (which scripts each Unity scene and prefab holds), tokens (a run's token

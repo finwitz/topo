@@ -261,6 +261,11 @@ features those boxes build, so `features.json` is brought in line in the same re
 repository's `commit` in the private config to the head you mapped. Read the integration-contracts
 section of the new analysis: a refresh is when a broken contract shows up.
 
+Between refreshes, `python3 -I pipeline/changes.py <map> --base main --folder <checkout>` (the map
+server's `topo_changes`) says what one branch touches and what depends on that. It carries the changed
+lines back to the mapped commit, so an older map still answers; when many boxes come back as not sure,
+or many new files aren't on the map, it's time to refresh.
+
 To run this on a schedule, keep a fetch-only mirror of each repository (never the working clones) and
 run `drift.py` against the mirrors weekly; the report opens with the areas to re-map.
 

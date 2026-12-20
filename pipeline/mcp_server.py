@@ -4,9 +4,11 @@ usage: python3 -I pipeline/mcp_server.py            (an MCP client starts it and
 
 Any MCP client (Claude Code, Codex, Cursor, Gemini CLI and others) can ask a finished map what owns a
 file, what a box does, what calls it and what it calls, how a request flows through the system, and
-what the analysis found. When the map has a Features view (features.json), every box answer also names
+what the analysis found. topo_changes reads a change in git (the work in progress, or a branch) and
+says which boxes it touches and what depends on them (changes.py). When the map has a Features view (features.json), every box answer also names
 the features it builds, and topo_features reads the feature tree and the reference list's score. It
-never makes or changes a map (the map skill does that) and never runs or writes anything in a repository.
+never makes or changes a map (the map skill does that), never writes anything in a repository and runs
+nothing there but git, to read it.
 
 Maps it serves: every folder holding a topo.config.json in ~/topo-maps/, in Topo's own maps/ (the
 example), and in each folder of $TOPO_MAPS (a list separated like PATH, of maps or of folders of maps).
@@ -32,6 +34,9 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)   # -I leaves the script's folder off the path
+import changes  # noqa: E402
+
 TOPO = os.path.dirname(HERE)
 VERSION = "0.4.0"
 SOURCES = ("topo.config.json", "skeleton.json", "flows.json", "features.json")
@@ -42,7 +47,9 @@ guided flows and an analysis. Every box cites files and lines at the commit the 
 
 Use topo_owner first when you are working on a file: it says which box owns it and what that part of the
 system is. topo_box explains a box and lists its connections; topo_connections follows them further
-(what depends on this, what it depends on); topo_find searches by name; topo_flow walks a request through
+(what depends on this, what it depends on); topo_changes reads the change you're making from git and says
+which boxes it touches and what depends on them, other applications included: ask it before you commit or
+open a pull request, and when you review one; topo_find searches by name; topo_flow walks a request through
 the system. A map with a Features view also says what the product does: topo_owner and topo_box name the
 features a box builds, and topo_features lists the features (built, partial or documents only) and how
 a roadmap or feature list scores against the code. A box describes the code at the map's commit: when an
@@ -177,6 +184,14 @@ class Map:
             names.append(n.get("name") or n["id"])
         return " > ".join(reversed(names))
 
+    def above(self, nid):
+        """The boxes a box sits in, nearest first"""
+        out, x = [], self.nodes.get(nid, {}).get("parent")
+        while x in self.nodes and x != nid and x not in out:
+            out.append(x)
+            x = self.nodes[x].get("parent")
+        return out
+
     def subtree(self, nid):
         seen, stack = set(), [nid]
         while stack:
@@ -251,9 +266,13 @@ def ask_roots():
         OUTGOING.append({"jsonrpc": "2.0", "id": f"topo-roots-{CLIENT['asked']}", "method": "roots/list"})
 
 
-def here_map(folders):
-    """The map whose clone holds one of the client's workspace roots, else the folder the client started
-    this server in, if one does."""
+def places():
+    """Where the client works: its workspace roots, then the folder it started this server in"""
+    return root_paths(CLIENT["roots"]) + [os.getcwd()]
+
+
+def here_map(folders, at=None):
+    """The map whose clone holds one of these folders (the client's, unless told), if one does."""
     clones = {}
     for f in folders:
         try:
@@ -261,7 +280,7 @@ def here_map(folders):
                 clones[f] = [os.path.realpath(os.path.expanduser(v)) + os.sep for v in json.load(fh).values()]
         except (OSError, ValueError):
             continue
-    for place in root_paths(CLIENT["roots"]) + [os.getcwd()]:
+    for place in at or places():
         place = os.path.realpath(os.path.expanduser(place)) + os.sep
         for f, cs in clones.items():
             if any(place.startswith(c) for c in cs):
@@ -515,6 +534,39 @@ def tool_connections(args):
     return out
 
 
+def map_of_checkout(folder):
+    """The map to read a change on when none is named: the one whose clone holds the folder (or the place
+    the client works in), else the one whose repository that place is another checkout of, such as a git
+    worktree. Else load() chooses as it always does."""
+    folders, at = map_folders(), [folder] if folder else places()
+    here = here_map(folders, at)
+    if here or len(folders) < 2:
+        return load(here)
+    tops, having = [t for t in map(changes.toplevel, at) if t], []
+    for f in folders:
+        try:
+            with open(os.path.join(f, "topo.config.json"), encoding="utf-8") as fh:
+                repos = json.load(fh).get("repos", [])
+        except (OSError, ValueError):
+            continue
+        if any(changes.is_checkout_of(t, r) for t in tops for r in repos):
+            having.append(f)
+    if len(having) > 1:
+        raise ToolError(f"several maps hold this repository: name one ({', '.join(os.path.basename(f) for f in having)})")
+    return load(having[0] if having else None)
+
+
+def tool_changes(args):
+    folder = args.get("folder")
+    try:
+        m = load(args["map"]) if args.get("map") else map_of_checkout(folder)
+        found = changes.impact(m, changes.checkouts(m, folder, places()), args.get("base"), args.get("head"),
+                               max(1, min(int(args.get("depth") or 2), 4)))
+    except changes.ChangeError as e:
+        raise ToolError(str(e)) from e
+    return changes.report(m, found, max(1, int(args.get("limit") or 25)))
+
+
 def tool_flow(args):
     m = load(args.get("map"), args.get("id"))
     fid, query = args.get("id"), (args.get("query") or "").lower()
@@ -631,6 +683,18 @@ TOOLS = [
                 "description": "Only these kinds: calls, http, reads, writes, generates, triggers, deploys, configures, tests, documents"},
       "include_children": {"type": "boolean", "description": "Count connections from the boxes inside it too (default true)"},
       "limit": {"type": "integer"}, **MAP}, ["id"]),
+    ("topo_changes", tool_changes, "What a code change touches on the map and what depends on that, read from git with no "
+     "agent: the boxes whose cited lines changed (and symbols removed or renamed), the boxes that depend on them, the "
+     "connections between applications that could break, the connections whose evidence changed, the features and flows "
+     "involved, and new files the map doesn't show. Without arguments: the work in progress, so the current branch since "
+     "it left the default branch plus uncommitted and new files. Use it before a commit or a pull request, or to review "
+     "one. Boxes marked sure: false may be off, because their lines had already changed since the map was made. "
+     "It knows only the connections the map has, so search the code too before you rely on a short list.",
+     {"base": {"type": "string", "description": "A branch, tag or commit to compare with, from where the two parted (default: the default branch)"},
+      "head": {"type": "string", "description": "A branch, tag or commit to read instead of the files on disk; needs base"},
+      "folder": {"type": "string", "description": "The checkout to read, such as a git worktree (default: where you work, else the map's clone)"},
+      "depth": {"type": "integer", "description": "Connections to follow from the touched boxes, 1 to 4 (default 2)"},
+      "limit": {"type": "integer", "description": "Rows to list of each kind (default 25)"}, **MAP}, []),
     ("topo_find", tool_find, "Search a map's boxes by name, id, summary or path (every word must match somewhere).",
      {"query": {"type": "string"}, "kind": {"type": "string", "description": "Only boxes of this kind (function, class, module, endpoint, ...)"},
       "limit": {"type": "integer"}, **MAP}, ["query"]),

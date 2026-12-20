@@ -74,7 +74,7 @@ class Server(unittest.TestCase):
         r = session([("no_such_tool", {})], self.maps)
         self.assertEqual(r[0]["result"]["serverInfo"]["name"], "topo")
         tools = {t["name"]: t for t in r[1]["result"]["tools"]}
-        self.assertEqual(sorted(tools), ["topo_analysis", "topo_box", "topo_connections", "topo_features", "topo_find",
+        self.assertEqual(sorted(tools), ["topo_analysis", "topo_box", "topo_changes", "topo_connections", "topo_features", "topo_find",
                                          "topo_flow", "topo_maps", "topo_owner"])
         self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools.values()))
         self.assertIn("error", r[2])
