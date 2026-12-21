@@ -426,7 +426,9 @@ const LAUNCH_SKIP_CODE = 77;
       const file = write('changes.html', data);
       // the same page with a view switch, which leaves the bar's tools the least room
       const switched = write('changes-switch.html', { ...data, meta: { ...data.meta, views: [{ label: 'What we did', short: 'Did', href: 'changes-switch.html', current: true }, { label: 'What we should be doing', short: 'Should do', href: 'changes.html' }] } });
-      const cutOff = () => { const b = document.querySelector('header.bar'); return b.scrollWidth > b.clientWidth + 1 || [...b.querySelectorAll('button')].some(e => e.offsetParent && e.getBoundingClientRect().right > innerWidth + 0.5); };
+      // the breadcrumb clips its own buttons, so where they end says nothing
+      const barTrouble = () => { const b = document.querySelector('header.bar'); const r = [...b.querySelectorAll('button, .views a')].filter(e => e.offsetParent && !e.closest('.crumbs')).map(e => e.getBoundingClientRect()).sort((p, q) => p.left - q.left);
+        return b.scrollWidth > b.clientWidth + 1 ? 'cut off' : r.some(e => e.right > innerWidth + 0.5) ? 'cut off' : r.some((e, i) => i && r[i - 1].right > e.left + 0.5) ? 'on top of each other' : ''; };
       const problems = [];
       for (const [label, viewport, phone] of [['desktop', { width: 1440, height: 860 }, false], ['phone', { width: 390, height: 780 }, true]]) {
         const ctx = await browser.newContext({ viewport, ...(phone ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true } : {}) });
@@ -470,7 +472,8 @@ const LAUNCH_SKIP_CODE = 77;
         if (!phone) for (let w = 721; w <= 1761; w += 40) {
           await page.setViewportSize({ width: w, height: 860 });
           await page.waitForTimeout(40);
-          if (await page.evaluate(cutOff)) bad(`tools cut off at ${w}px`);
+          const wrong = await page.evaluate(barTrouble);
+          if (wrong) bad(`tools ${wrong} at ${w}px`);
         }
         await ctx.close();
       }
@@ -479,12 +482,13 @@ const LAUNCH_SKIP_CODE = 77;
         if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
         await page.goto('file://' + switched);
         await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
-        for (const features of [false, true]) {
-          await page.evaluate(on => { document.getElementById('btn-features').hidden = !on; }, features);
+        for (const shown of [[], ['btn-features'], ['btn-changes'], ['btn-features', 'btn-changes']]) {
+          await page.evaluate(on => { for (const id of ['btn-features', 'btn-changes']) document.getElementById(id).hidden = !on.includes(id); }, shown);
           for (let w = 721; w <= 1761; w += 20) {
             await page.setViewportSize({ width: w, height: 860 });
             await page.waitForTimeout(25);
-            if (await page.evaluate(cutOff)) problems.push(`beside a view switch${features ? ' and Features' : ''}: tools cut off at ${w}px`);
+            const wrong = await page.evaluate(barTrouble);
+            if (wrong) problems.push(`beside a view switch (${shown.join(', ') || 'no more buttons'}): tools ${wrong} at ${w}px`);
           }
         }
         await page.close();

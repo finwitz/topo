@@ -423,8 +423,13 @@ button.tag:hover, button.tag[aria-pressed="true"] { border-color: var(--accent);
 @media (max-width: 1400px) { .bar:has(#btn-changes:not([hidden])) .stats { display: none; } }
 @media (max-width: 1100px) { .bar:has(#btn-changes:not([hidden])) .btn .lbl-wide { display: none; } }
 /* beside a view switch those tools need more room: the icons lose their labels a little sooner, then the switch takes its short names */
-@media (max-width: 1000px) { .bar:has(.views:not([hidden])):has(#btn-features:not([hidden])) .btn .lbl-wide { display: none; } }
-@media (max-width: 800px) {
+@media (max-width: 1160px) { .bar:has(.views:not([hidden])):has(#btn-features:not([hidden])):has(#btn-changes:not([hidden])) .btn .lbl-wide { display: none; } }
+@media (max-width: 1060px) { .bar:has(.views:not([hidden])):has(#btn-features:not([hidden])) .btn .lbl-wide { display: none; } }
+@media (max-width: 760px) {
+  .views .l { display: none; }
+  .views .s { display: inline; }
+}
+@media (max-width: 840px) {
   .bar:has(:is(#btn-features, #btn-changes):not([hidden])) .views .l { display: none; }
   .bar:has(:is(#btn-features, #btn-changes):not([hidden])) .views .s { display: inline; }
 }
