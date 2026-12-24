@@ -60,6 +60,20 @@ jobs:
           cat "$COMMENT"
           grep -q 'Still in use:.*charge' "$COMMENT"
           grep -q '"change":"removed or renamed"' "$PAGE"
+      # a page that can't be attached (here, for a number of days GitHub refuses) must not cost the comment
+      - id: refused
+        uses: ./
+        with:
+          map: ${{ runner.temp }}/shop/.topo
+          folder: ${{ runner.temp }}/shop
+          base: main
+          head: feature
+          comment: "false"
+          page-days: "never"
+      - name: The comment is there without the page
+        env:
+          COMMENT: ${{ steps.refused.outputs.comment-file }}
+        run: grep -q 'Still in use:.*charge' "$COMMENT"
 
   # Windows itself, outside WSL: the unit tests only, since the other checks and the leak-guard hook
   # are shell scripts. Git's Windows defaults stay on (CRLF checkouts), as a Windows clone has them.

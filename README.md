@@ -275,10 +275,11 @@ jobs:
 ```
 
 The page with the change drawn on it is attached to the run and linked from the comment, for people signed in to
-GitHub who can see the repository; `page: "false"` leaves it out. The map and the comments are as public as the
-repository they are in. A pull request from a fork gets no comment, because GitHub gives its workflow a token that
-can only read: the same text is in the run's summary. Anywhere else, `changes.py --comment FILE` writes the comment
-as Markdown.
+GitHub who can see the repository. Each page takes a few megabytes of the account's storage for 14 days
+(`page-days: "30"` changes that, `page: "false"` leaves pages out); when one can't be attached, the comment goes
+out without the link. The map and the comments are as public as the repository they are in. A pull request from a
+fork gets no comment, because GitHub gives its workflow a token that can only read: the same text is in the run's
+summary. Anywhere else, `changes.py --comment FILE` writes the comment as Markdown.
 
 ## What the map does
 

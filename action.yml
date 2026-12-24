@@ -23,6 +23,9 @@ inputs:
   page:
     description: Attach the map's page with the change drawn on it, and link it from the comment
     default: "true"
+  page-days:
+    description: Days GitHub keeps each attached page, 1 to 90 (never longer than the repository's own limit)
+    default: "14"
 outputs:
   comment-file:
     description: The comment, as a Markdown file
@@ -55,19 +58,25 @@ runs:
         cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
         echo "comment=$out/comment.md" >> "$GITHUB_OUTPUT"
         if [ -f "$out/changes.html" ]; then echo "page=$out/changes.html" >> "$GITHUB_OUTPUT"; fi
+    # a page takes a few megabytes of the account's storage: when that is full, the comment goes out without it
     - id: attach
       if: steps.read.outputs.page != ''
+      continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         path: ${{ steps.read.outputs.page }}
         archive: false   # the page itself, not a zip of it
         overwrite: true
+        retention-days: ${{ inputs.page-days }}
+    - if: steps.attach.outcome == 'failure'
+      shell: bash
+      run: echo "::notice::Topo couldn't attach the page with the change on it, so the comment has no link to it. The step before this one says why."
     - if: inputs.comment == 'true' && github.event.pull_request.number
       shell: bash
       env:
         TOPO: ${{ github.action_path }}
         GITHUB_TOKEN: ${{ github.token }}
         FILE: ${{ steps.read.outputs.comment }}
-        LINK: ${{ steps.attach.outputs.artifact-url }}
+        LINK: ${{ steps.attach.outcome == 'success' && steps.attach.outputs.artifact-url || '' }}
         PR: ${{ github.event.pull_request.number }}
       run: python3 -I "$TOPO/pipeline/pr_comment.py" "$FILE" --repo="$GITHUB_REPOSITORY" --pr="$PR" --link="$LINK"
