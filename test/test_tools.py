@@ -186,6 +186,64 @@ class Orders {
                              ["DELETE", prefix + "/{id}", "src/Orders.kt:9"]])
         self.assertCountEqual(rows, expected)
 
+    def test_routes_nestjs_controllers(self):
+        users = '''import { Controller, Delete, Get } from '@nestjs/common';
+
+@Controller('users')
+export class UsersController {
+  @Get()
+  findAll() {}
+
+  @Get(':id')
+  findOne() {}
+
+  @Delete(':id')
+  remove() {}
+}
+'''
+        articles = '''import { All, ApiResponse, Controller, Param, Patch, Post } from '@nestjs/common';
+
+@Controller({ path: 'articles' })
+export class ArticlesController {
+  // @Get('/commented')
+  @Post(':slug/comments')
+  @ApiResponse({ status: 201, type: Object })
+  async addComment(@Param('slug') slug: string) {}
+  @All('share')
+  share() {}
+  @Patch(BASE + '/computed')
+  computed() {}
+}
+'''
+        self.repo.write("src/users/users.controller.ts", users)
+        self.repo.write("src/articles/articles.controller.ts", articles)
+        self.repo.write("src/dynamic/dynamic.controller.ts", "const PREFIX = 'x';\n@Controller(PREFIX)\n"
+                        "export class DynamicController {\n  @Get()\n  list() {}\n}\n")
+        self.repo.write("src/main.ts", "app.setGlobalPrefix('api');\n")
+        self.repo.write("b/users.controller.ts", users)
+        self.repo.write("b/main.ts", "app.setGlobalPrefix('api');\napp.setGlobalPrefix('v2');\n")
+        self.repo.commit()
+        out = os.path.join(self.t, "nest.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertCountEqual(rows, [
+            ["GET", "/api/users", "src/users/users.controller.ts:6"],
+            ["GET", "/api/users/:id", "src/users/users.controller.ts:9"],
+            ["DELETE", "/api/users/:id", "src/users/users.controller.ts:12"],
+            ["POST", "/api/articles/:slug/comments", "src/articles/articles.controller.ts:8"],
+            ["ANY", "/api/articles/share", "src/articles/articles.controller.ts:10"],
+        ])
+        out = os.path.join(self.t, "nest-two-prefixes.json")
+        r = tool("routes.py", self.repo.root, "b", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertCountEqual(rows, [
+            ["GET", "/users", "b/users.controller.ts:6"],
+            ["GET", "/users/:id", "b/users.controller.ts:9"],
+            ["DELETE", "/users/:id", "b/users.controller.ts:12"],
+        ])
+
     def test_routes_laravel_web_group(self):
         path = "app/Http/routes.php"
         self.repo.write(path, '''<?php

@@ -20,6 +20,8 @@ register the group's own route. In addition,
 Go test-helper packages, folders ending in "test", are skipped) and Django (path(), re_path() and
 url() in urlpatterns, following include() prefixes from the URLconfs that no other one includes).
 Spring in Java and Kotlin uses literal class and method mappings and cites the method name.
+NestJS in TypeScript reads @Controller classes and their @Get, @Post, @Put, @Patch, @Delete and @All
+methods, prefixed by app.setGlobalPrefix when the folder has exactly one such call.
 Laravel's routes/web.php, routes/api.php (prefixed with /api) and app/Http/routes.php supply literal Route calls outside prefixed groups.
 Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
 result: a route registered dynamically will not appear.
@@ -848,6 +850,141 @@ def _collect_spring(text, rel):
         i += 1
 
 
+# NestJS declares routes with decorators on a @Controller class. Strings and comments are one token
+# each, so a decorator inside either is never read; an unclosed one runs to the end of its line or file.
+NEST_TOKEN = re.compile(
+    r"//[^\n]*|/\*.*?(?:\*/|\Z)|`(?:\\.|[^`\\])*`?|\"(?:\\.|[^\"\\\n])*\"?|'(?:\\.|[^'\\\n])*'?"
+    r"|@\w+|\w+|[^\s]", re.S)
+NEST_METHODS = {"Get": "GET", "Post": "POST", "Put": "PUT", "Patch": "PATCH", "Delete": "DELETE", "All": "ANY"}
+NEST_LITERAL = re.compile(r"'[^'\\\n]*'|\"[^\"\\\n]*\"|`[^`\\$\n]*`")
+NEST_MODIFIERS = {"public", "private", "protected", "static", "async", "override", "readonly"}
+
+
+def _nest_tokens(text):
+    return [m for m in NEST_TOKEN.finditer(text) if not m[0].startswith(("//", "/*"))]
+
+
+def _nest_literal(token):
+    """The text of a plain string literal, or None when the token is anything else (a template with ${})."""
+    return token[1:-1] if NEST_LITERAL.fullmatch(token) else None
+
+
+def _nest_args(values, i):
+    """The tokens between the parentheses at values[i] and the index after them. None when values[i]
+    is not an opening parenthesis, as in a bare @Injectable: the decorator has no call."""
+    if i >= len(values) or values[i] != "(":
+        return None, i
+    args, depth = [], 0
+    while i < len(values):
+        token = values[i]
+        i += 1
+        if token == "(":
+            depth += 1
+            if depth == 1:
+                continue
+        elif token == ")":
+            depth -= 1
+            if depth == 0:
+                return args, i
+        args.append(token)
+    return args, i
+
+
+def _nest_path(args):
+    """A route decorator's literal path: "" with no argument, None when it is computed or not called."""
+    if args is None:
+        return None
+    if not args:
+        return ""
+    return _nest_literal(args[0]) if len(args) == 1 else None
+
+
+def _nest_controller(args):
+    """A @Controller's path, from @Controller('users'), @Controller({ path: 'users' }) or @Controller()."""
+    if args and args[0] == "{":
+        depth = 0
+        for j, token in enumerate(args):
+            if token in ("(", "[", "{"):
+                depth += 1
+            elif token in (")", "]", "}"):
+                depth -= 1
+            elif depth == 1 and token == "path" and args[j + 1:j + 2] == [":"]:
+                return _nest_literal(args[j + 2]) if args[j + 2:j + 3] else None
+        return ""
+    return _nest_path(args)
+
+
+def _nest_join(*parts):
+    joined = "/".join(p.strip("/") for p in parts if p.strip("/"))
+    return "/" + joined
+
+
+def _nest_global_prefix(texts):
+    """The path of app.setGlobalPrefix('api') when the folder has exactly one such call with a literal
+    prefix and no options; otherwise ''."""
+    calls = []
+    for text in texts:
+        if "setGlobalPrefix" not in text:
+            continue
+        values = [m[0] for m in _nest_tokens(text)]
+        for i, token in enumerate(values):
+            if token == "setGlobalPrefix" and values[i + 1:i + 2] == ["("]:
+                calls.append(_nest_args(values, i + 1)[0])
+    if len(calls) == 1 and calls[0] and len(calls[0]) == 1:
+        return _nest_literal(calls[0][0]) or ""
+    return ""
+
+
+def _collect_nest(text, rel, global_prefix=""):
+    """Routes of NestJS controllers: @Controller on a class, then each method's @Get, @Post, @Put,
+    @Patch, @Delete or @All, cited at the method's line. Other decorators may sit between them."""
+    if "@Controller" not in text:
+        return []
+    tokens = _nest_tokens(text)
+    values = [m[0] for m in tokens]
+    line_of = _line_of(text)
+    rows = []
+    scopes = []        # per open brace: ("class", controller path or None) for a class body, else None
+    controller = None  # the @Controller path, waiting for its class keyword
+    klass = None       # the class body's scope, waiting for its opening brace
+    routes = []        # (method, path) decorators waiting for the method they sit on
+    i = 0
+    while i < len(tokens):
+        token = values[i]
+        if token.startswith("@"):
+            name = token[1:]
+            args, i = _nest_args(values, i + 1)
+            if name == "Controller":
+                controller = _nest_controller(args)
+            elif name in NEST_METHODS:
+                path = _nest_path(args)
+                active = scopes[-1][1] if scopes and scopes[-1] else None
+                if path is not None and active is not None:
+                    routes.append((NEST_METHODS[name], _nest_join(active, path)))
+            continue
+        if token == "class" and (i == 0 or values[i - 1] != "."):
+            klass = ("class", controller)
+            controller = None
+        elif token == "{":
+            scopes.append(klass)
+            klass = None
+            routes = []
+        elif token == "}":
+            if scopes:
+                scopes.pop()
+            routes = []
+        elif token in NEST_MODIFIERS and routes:
+            pass
+        elif routes and re.fullmatch(r"\w+", token) and values[i + 1:i + 2] == ["("]:
+            line = line_of(tokens[i].start())
+            rows.extend((method, _nest_join(global_prefix, path), f"{rel}:{line}") for method, path in routes)
+            routes = []
+        else:
+            routes = []
+        i += 1
+    return rows
+
+
 # Consume strings and comments before looking for calls, so examples inside them are never routes.
 # An unclosed one runs to the end of the file, so no input makes the scan quadratic.
 PHP_TOKEN = re.compile(
@@ -933,6 +1070,13 @@ def collect(checkout, folder="."):
     for f in sorted(walk(base, (".java", ".kt"))):
         with open(f, encoding="utf-8", errors="replace") as stream:
             rows.extend(_collect_spring(stream.read(), os.path.relpath(f, checkout).replace(os.sep, "/")))
+    ts_texts = {}
+    for f in sorted(walk(base, (".ts",))):
+        with open(f, encoding="utf-8", errors="replace") as stream:
+            ts_texts[f] = stream.read()
+    global_prefix = _nest_global_prefix(ts_texts.values())
+    for f, text in ts_texts.items():
+        rows.extend(_collect_nest(text, os.path.relpath(f, checkout).replace(os.sep, "/"), global_prefix))
     go_func_rows = {}
     go_mounts = []
     for f in sorted(walk(base, (".go",))):
