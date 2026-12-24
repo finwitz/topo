@@ -343,6 +343,10 @@ as Markdown.
 `routes.py` reads Spring controllers in Java and Kotlin. It combines literal class and method
 paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
 
+For Next.js, `routes.py` cites exported handlers in `app/` (`route.ts` or `route.js`) and default
+exports in `pages/api/` (`ANY`). It drops route groups such as `(shop)`, reads `[id]` as `{id}` and
+`[...rest]` as `{rest:path}`, and does not apply `basePath` or rewrites.
+
 `skim.py` reads Go package comments and documented exported functions, methods and types.
 It follows imports within the same Go module using the nearest `go.mod`, skipping `vendor/`
 and `_test.go` files.

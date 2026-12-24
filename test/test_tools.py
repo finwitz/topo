@@ -274,6 +274,55 @@ Route::group(['prefix' => 'v2'], function () {
         self.assertIn(["GET", "/v1/items/{key}/meta", "app/api/items.py:5"], rows)
         self.assertIn(["POST", "/v1/items/{key}/meta", "app/api/items.py:5"], rows)
 
+    def test_routes_next(self):
+        self.repo.write("app/api/users/[id]/route.ts", "\nexport async function GET() {}")
+        self.repo.write("app/(shop)/api/cart/route.ts", "export const POST = addItem;")
+        self.repo.write("app/api/auth/[...nextauth]/route.ts", 'export { GET, POST } from "./auth";')
+        self.repo.write("pages/api/health.ts", "export default function handler() {}")
+        out = os.path.join(self.t, "next.json")
+        r = tool("routes.py", self.repo.root, ".", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/api/auth/{nextauth:path}", "app/api/auth/[...nextauth]/route.ts:1"],
+            ["POST", "/api/auth/{nextauth:path}", "app/api/auth/[...nextauth]/route.ts:1"],
+            ["POST", "/api/cart", "app/(shop)/api/cart/route.ts:1"],
+            ["ANY", "/api/health", "pages/api/health.ts:1"],
+            ["GET", "/api/users/{id}", "app/api/users/[id]/route.ts:2"],
+        ])
+
+    def test_routes_next_in_monorepo(self):
+        self.repo.write("apps/web/src/app/(team)/items/[id]/route.ts", """\
+// export function GET() {}
+const sample = `export const POST = f`;
+export function PUT() {}
+export {
+  save as PATCH, GET as helper, type POST
+} from './handlers';
+export const DELETE = remove;
+""")
+        self.repo.write("apps/web/src/pages/api/posts/[id]/index.js", "/* export default x */\nexport default read;")
+        self.repo.write("apps/web/src/pages/api/index.ts", "export { handler as default };")
+        self.repo.write("apps/web/src/app/route.js", "export const { GET, POST } = handlers;")
+        self.repo.write("apps/web/pages/api/helper.ts", "export function GET() {}")
+        self.repo.write("apps/web/pages/home.tsx", "export default Home;")
+        self.repo.write("apps/web/app/page.tsx", "export default Page;")
+        self.repo.write("apps/web/app/_shared/route.ts", "export const GET = read;")
+        self.repo.write("apps/web/.next/server/app/route.js", "export const GET = read;")
+        self.repo.write("apps/other/route.ts", "export const GET = read;")
+        out = os.path.join(self.t, "next.json")
+        r = tool("routes.py", self.repo.root, "apps", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        route = "apps/web/src/app/(team)/items/[id]/route.ts:"
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/", "apps/web/src/app/route.js:1"],
+            ["POST", "/", "apps/web/src/app/route.js:1"],
+            ["ANY", "/api", "apps/web/src/pages/api/index.ts:1"],
+            ["ANY", "/api/posts/{id}", "apps/web/src/pages/api/posts/[id]/index.js:2"],
+            ["DELETE", "/items/{id}", route + "7"],
+            ["PATCH", "/items/{id}", route + "4"],
+            ["PUT", "/items/{id}", route + "3"],
+        ])
+
     def test_routes_express_mounted_routers(self):
         self.repo.write("web/main.ts", "import users from './users';\n"
                         "const local = express.Router();\n"
