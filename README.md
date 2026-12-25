@@ -345,7 +345,8 @@ paths, keeps variables such as `{id}` and cites the method name. It skips comput
 
 For Next.js, `routes.py` cites exported handlers in `app/` (`route.ts` or `route.js`) and default
 exports in `pages/api/` (`ANY`). It drops route groups such as `(shop)`, reads `[id]` as `{id}` and
-`[...rest]` as `{rest:path}`, and does not apply `basePath` or rewrites.
+`[...rest]` or `[[...rest]]` as `{rest:path}`. An `app/` folder containing `package.json` is a
+project root, not the router folder. It does not apply `basePath` or rewrites.
 
 `skim.py` reads Go package comments and documented exported functions, methods and types.
 It follows imports within the same Go module using the nearest `go.mod`, skipping `vendor/`
