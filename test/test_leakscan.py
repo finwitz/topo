@@ -78,7 +78,8 @@ class Allow(unittest.TestCase):
 class PrivateFiles(unittest.TestCase):
     def test_names_under_targets(self):
         for p in ["topo/maps/x/rules.json", "topo/maps/x/client-rules.json", "topo/maps/x/generalized.json",
-                  "topo/maps/x/figures-worklist.json", "topo/maps/x/topo-data.json", "topo/private/notes.md"]:
+                  "topo/maps/x/figures-worklist.json", "topo/maps/x/topo-data.json",
+                  "topo/maps/x/topo-data.json.0f1e2d3c.tmp", "topo/private/notes.md"]:
             self.assertTrue(leakscan.private_file(p), p)
         # outside the targets a rules file is someone else's business; in Topo's own repository everything is a target
         outside = ["site/rules.json"] if leakscan.TARGETS != [""] else []

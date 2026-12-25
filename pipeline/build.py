@@ -24,7 +24,10 @@ import html
 import json
 import os
 import re
+import secrets
+import shutil
 import sys
+import time
 from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +61,36 @@ def page_of(data, template=TEMPLATE):
         tpl = fill_shell(f.read())
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return tpl.replace("__TOPO_TITLE__", html.escape(data["meta"]["title"])).replace("/*__TOPO_DATA__*/", blob)
+
+
+def write_whole(path, write):
+    """Write the file at path with write(file), so that nobody reads half of it: the map server may read a map
+    while it is rebuilt. The text goes to a temporary file in the same folder, which then takes the real name in
+    one step. If writing fails, the old file stays as it was. The temporary name is random, so two builds running
+    at once don't share one: the last to finish wins, with a whole file."""
+    path = os.path.realpath(path)   # a symbolic link stays one, and the file it points to is replaced
+    if os.path.exists(path) and not os.path.isfile(path):   # /dev/null, say: write to it, never replace it
+        with open(path, "w", encoding="utf-8") as f:
+            write(f)
+        return
+    tmp = f"{path}.{secrets.token_hex(8)}.tmp"   # .gitignore and leakscan.py know this name
+    try:
+        with open(tmp, "x", encoding="utf-8") as f:
+            write(f)
+        if os.path.exists(path):
+            shutil.copymode(path, tmp)
+        for wait in (0.05, 0.1, 0.2, 0.4, 0.8, None):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:   # Windows refuses while another program has the old file open
+                if os.name != "nt" or wait is None:
+                    raise
+                time.sleep(wait)
+    except BaseException:   # Ctrl-C too
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 def main():
@@ -273,11 +306,11 @@ def main():
     ftp = os.path.join(adir, "features.json")
     if os.path.exists(ftp):
         data.update(feature_tree.embed(data, json.load(open(ftp, encoding="utf-8"))))
-    json.dump(data, open(os.path.join(adir, "topo-data.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    write_whole(os.path.join(adir, "topo-data.json"), lambda f: json.dump(data, f, ensure_ascii=False, indent=1))
 
     page = page_of(data, a.template)
     os.makedirs(os.path.dirname(out_page), exist_ok=True)
-    open(out_page, "w", encoding="utf-8").write(page)
+    write_whole(out_page, lambda f: f.write(page))
 
     print(f"parts: {len(parts)}  nodes: {len(order)}  edges: {len(edges)}  flows: {len(flows)} "
           f"({sum(1 for f in flows if f.get('featured'))} featured)")

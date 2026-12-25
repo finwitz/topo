@@ -7,8 +7,8 @@ usage:
 Two checks:
 1. Private files, which needs no private material: a rules file, figures overlay, worklist or
    merged data under a target (`*rules*.json`, `generalized.json`, `*worklist*.json`,
-   `topo-data.json`, anything in a `private/` folder), and any JSON file anywhere in the
-   repository that carries both `rules` and `leak_scan` keys.
+   `topo-data.json` and build.py's temporary copies of it, anything in a `private/` folder), and
+   any JSON file anywhere in the repository that carries both `rules` and `leak_scan` keys.
 2. Names: every `leak_scan` pattern (case-insensitive) is matched twice, against the text as
    written and against a copy with identifiers split into words (`_ - / .` and camelCase become
    spaces), so `\\bacme\\b` also catches `extract_acme_frames.py` and `AcmeDashboard`. Every
@@ -55,7 +55,7 @@ if os.environ.get("TOPO_SCAN_ROOT"):
 if os.environ.get("TOPO_SCAN_TARGETS") is not None:
     TARGETS = os.environ["TOPO_SCAN_TARGETS"].split(":")
 ANYWHERE = os.environ.get("TOPO_SCAN_ANYWHERE", "1") != "0"   # rules-shaped JSON is private wherever it is
-PRIVATE_NAMES = ["*rules*.json", "generalized.json", "*worklist*.json", "topo-data.json"]
+PRIVATE_NAMES = ["*rules*.json", "generalized.json", "*worklist*.json", "topo-data.json*"]
 SEPARATORS = re.compile(r"[_\-/.]")
 CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 

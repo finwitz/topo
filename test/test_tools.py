@@ -2126,6 +2126,96 @@ class AnyMethod(unittest.TestCase):
         self.assertIn("'edge_ep-any': 2", r.stdout)
 
 
+class WholeFiles(unittest.TestCase):
+    """build.py: whoever reads a map while it is rebuilt gets the old file or the new one, never half of one."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = os.path.join(self.tmp.name, "m")
+        os.makedirs(os.path.join(self.m, "parts"))
+        self.write("topo.config.json", {"title": "Shop"})
+        self.skeleton("The shop.")
+        self.data, self.page = Path(self.m, "topo-data.json"), Path(self.m, "dist", "index.html")
+        r = tool("build.py", self.m)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, doc):
+        Path(self.m, name).write_text(json.dumps(doc), encoding="utf-8")
+
+    def skeleton(self, summary):
+        self.write("skeleton.json", {"nodes": [{"id": "app:shop", "name": "Shop", "kind": "app", "summary": summary}]})
+
+    def left_over(self):
+        return [f for _, _, files in os.walk(self.m) for f in files if f.endswith(".tmp")]
+
+    def write_whole(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("topo_build", os.path.join(PIPE, "build.py"))
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        return build.write_whole
+
+    def test_a_write_that_fails_midway_leaves_the_old_files(self):
+        before = self.data.read_bytes(), self.page.read_bytes()
+        self.skeleton("Half a character: \ud800")   # valid JSON to read, impossible to write as UTF-8
+        r = tool("build.py", self.m)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("UnicodeEncodeError", r.stderr)
+        self.assertEqual((self.data.read_bytes(), self.page.read_bytes()), before)
+        self.assertEqual(self.left_over(), [])
+
+    def test_a_rebuild_replaces_the_files_instead_of_writing_into_them(self):
+        # a second name for each old file stands for a reader that has it open
+        for path in (self.data, self.page):
+            old = path.read_bytes()
+            os.link(path, f"{path}.old")
+            self.skeleton(f"The shop, rebuilt for {path.name}.")
+            r = tool("build.py", self.m)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(Path(f"{path}.old").read_bytes(), old)
+            self.assertIn(f"rebuilt for {path.name}", path.read_text(encoding="utf-8"))
+        self.assertEqual(self.left_over(), [])
+
+    def test_two_builds_at_once_do_not_share_a_temporary_file(self):
+        write_whole = self.write_whole()
+
+        def slow(f):
+            f.write("slow, ")
+            write_whole(str(self.data), lambda g: g.write("quick"))   # a second build starts and ends meanwhile
+            self.assertEqual(self.data.read_text(encoding="utf-8"), "quick")
+            f.write("whole")
+        write_whole(str(self.data), slow)
+        self.assertEqual(self.data.read_text(encoding="utf-8"), "slow, whole")
+        self.assertEqual(self.left_over(), [])
+
+    def test_git_ignores_the_temporary_file_of_a_killed_build(self):
+        names = []
+        for path in (self.data, self.page):
+            self.write_whole()(str(path), lambda f: names.extend(self.left_over()))
+        self.assertEqual(len(names), 2)
+        repo = Repo(os.path.join(self.tmp.name, "repo"))
+        repo.write(".gitignore", Path(PIPE, "..", ".gitignore").read_text(encoding="utf-8"))
+        repo.write(f"maps/shop/{names[0]}", "{}")
+        repo.write(f"maps/shop/dist/{names[1]}", "<html>")
+        self.assertEqual(sh(repo.root, "git", "status", "--porcelain", "-uall").split(), ["??", ".gitignore"])
+
+    @unittest.skipIf(os.name == "nt", "file modes and symbolic links as on macOS and Linux")
+    def test_a_rebuild_keeps_the_mode_and_a_symbolic_link(self):
+        real = Path(self.tmp.name, "real.html")
+        os.replace(self.page, real)
+        os.chmod(real, 0o640)
+        os.symlink(real, self.page)
+        self.skeleton("The shop, rebuilt.")
+        r = tool("build.py", self.m)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.page.is_symlink())
+        self.assertIn("The shop, rebuilt.", real.read_text(encoding="utf-8"))
+        self.assertEqual(real.stat().st_mode & 0o777, 0o640)
+
+
 class Features(unittest.TestCase):
     """features.py: the feature tree's check, its derived statuses, the reference list's searches, and build.py embedding it."""
 

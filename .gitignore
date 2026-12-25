@@ -1,6 +1,8 @@
 maps/*/topo-data.json
 __pycache__/
 node_modules/
+# what a build that was killed leaves behind (write_whole in pipeline/build.py)
+*.tmp
 .DS_Store
 
 # logo drafts and AI concepts, kept local (brand/contour_logo.py and final_logo.py write here)
