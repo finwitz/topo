@@ -280,6 +280,17 @@ export class ArticlesController {
             ["GET", "/items/:organizationId/projects/:projectId", "lists/lists.controller.ts:10"],
         ])
 
+    def test_routes_nestjs_global_prefix_with_trailing_comma(self):
+        self.repo.write("prefixed/main.ts", "app.setGlobalPrefix(\n  'api',\n);\n")
+        self.repo.write("prefixed/users.controller.ts", "import { Controller, Get } from '@nestjs/common';\n\n"
+                        "@Controller('users')\nexport class UsersController {\n  @Get()\n  list() {}\n}\n")
+        self.repo.commit()
+        out = os.path.join(self.t, "nest-prefix-comma.json")
+        r = tool("routes.py", self.repo.root, "prefixed", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertCountEqual(rows, [["GET", "/api/users", "prefixed/users.controller.ts:6"]])
+
     def test_routes_laravel_web_group(self):
         path = "app/Http/routes.php"
         self.repo.write(path, '''<?php

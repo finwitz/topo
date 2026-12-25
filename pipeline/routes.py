@@ -988,8 +988,10 @@ def _nest_global_prefix(texts):
                 calls.append(_nest_args(values, i + 1)[0])
                 if len(calls) > 1:
                     return ""  # two calls already mean no prefix; stop before reading any further
-    if len(calls) == 1 and calls[0] and len(calls[0]) == 1:
-        return _nest_literal(calls[0][0]) or ""
+    if len(calls) == 1:
+        args = _nest_strip_comma(calls[0])
+        if len(args) == 1:
+            return _nest_literal(args[0]) or ""
     return ""
 
 
