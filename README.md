@@ -352,8 +352,8 @@ summary. Anywhere else, `changes.py --comment FILE` writes the comment as Markdo
 paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
 
 `routes.py` reads NestJS controllers in `.ts` files. It combines the `@Controller` path, given as a
-string or as `{ path }`, with each method's `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete` or `@All`
-(as `ANY`) path, keeps variables such as `:id` and cites the method's line. It adds
+string, a list of strings or `{ path }`, with each method's `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete` or `@All`
+(as `ANY`) path, keeps variables such as `:id` and cites the method's line. A list of paths gives a route for each path. It adds
 `app.setGlobalPrefix('api')` to every path only when the folder has exactly one such call with a
 literal prefix and no options. It skips computed paths and decorators inside comments; versioning is not read.
 

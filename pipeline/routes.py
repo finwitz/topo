@@ -890,17 +890,61 @@ def _nest_args(values, i):
     return args, i
 
 
+def _nest_strip_comma(args):
+    """The arguments without one trailing comma, as Prettier leaves on a path that wraps onto its own line."""
+    return args[:-1] if args and args[-1] == "," else args
+
+
+def _nest_paths(args):
+    """The literal paths of one argument: a string, or a list of strings such as ['/a', '/b'], as a list of
+    paths. [""] with no argument, None when it is computed, empty or not a path."""
+    args = _nest_strip_comma(args)
+    if not args:
+        return [""]
+    if args[0] == "[":
+        depth, close = 0, None
+        for j, token in enumerate(args):
+            if token in ("(", "[", "{"):
+                depth += 1
+            elif token in (")", "]", "}"):
+                depth -= 1
+                if depth == 0:
+                    close = j
+                    break
+        if close != len(args) - 1:
+            return None
+        items, current = [], []
+        depth = 0
+        for token in args[1:close]:
+            if token in ("(", "[", "{"):
+                depth += 1
+            elif token in (")", "]", "}"):
+                depth -= 1
+            if depth == 0 and token == ",":
+                items.append(current)
+                current = []
+            else:
+                current.append(token)
+        if current:
+            items.append(current)
+        paths = [_nest_literal(item[0]) if len(item) == 1 else None for item in items]
+        return paths if paths and None not in paths else None
+    if len(args) == 1 and _nest_literal(args[0]) is not None:
+        return [_nest_literal(args[0])]
+    return None
+
+
 def _nest_path(args):
-    """A route decorator's literal path: "" with no argument, None when it is computed or not called."""
+    """A route decorator's literal path or paths: None when it is computed or not called."""
     if args is None:
         return None
-    if not args:
-        return ""
-    return _nest_literal(args[0]) if len(args) == 1 else None
+    return _nest_paths(args)
 
 
 def _nest_controller(args):
-    """A @Controller's path, from @Controller('users'), @Controller({ path: 'users' }) or @Controller()."""
+    """A @Controller's path or paths, from @Controller('users'), @Controller(['a', 'b']),
+    @Controller({ path: 'users' }) or @Controller(). None when the path is computed or not a literal."""
+    args = _nest_strip_comma(args)
     if args and args[0] == "{":
         depth = 0
         for j, token in enumerate(args):
@@ -908,9 +952,21 @@ def _nest_controller(args):
                 depth += 1
             elif token in (")", "]", "}"):
                 depth -= 1
-            elif depth == 1 and token == "path" and args[j + 1:j + 2] == [":"]:
-                return _nest_literal(args[j + 2]) if args[j + 2:j + 3] else None
-        return ""
+            elif depth == 1 and token == "path":
+                if args[j + 1:j + 2] != [":"]:
+                    return None  # shorthand `path` or a spread: the value is not a literal
+                value = []
+                depth2 = 0
+                for token2 in args[j + 2:]:
+                    if depth2 == 0 and token2 in (",", "}"):
+                        break
+                    if token2 in ("(", "[", "{"):
+                        depth2 += 1
+                    elif token2 in (")", "]", "}"):
+                        depth2 -= 1
+                    value.append(token2)
+                return _nest_paths(value)
+        return [""]
     return _nest_path(args)
 
 
@@ -930,6 +986,8 @@ def _nest_global_prefix(texts):
         for i, token in enumerate(values):
             if token == "setGlobalPrefix" and values[i + 1:i + 2] == ["("]:
                 calls.append(_nest_args(values, i + 1)[0])
+                if len(calls) > 1:
+                    return ""  # two calls already mean no prefix; stop before reading any further
     if len(calls) == 1 and calls[0] and len(calls[0]) == 1:
         return _nest_literal(calls[0][0]) or ""
     return ""
@@ -960,7 +1018,7 @@ def _collect_nest(text, rel, global_prefix=""):
                 path = _nest_path(args)
                 active = scopes[-1][1] if scopes and scopes[-1] else None
                 if path is not None and active is not None:
-                    routes.append((NEST_METHODS[name], _nest_join(active, path)))
+                    routes.extend((NEST_METHODS[name], _nest_join(base, sub)) for base in active for sub in path)
             continue
         if token == "class" and (i == 0 or values[i - 1] != "."):
             klass = ("class", controller)

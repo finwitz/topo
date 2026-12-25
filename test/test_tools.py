@@ -244,6 +244,42 @@ export class ArticlesController {
             ["DELETE", "/users/:id", "b/users.controller.ts:12"],
         ])
 
+    def test_routes_nestjs_path_lists_wrapped_args_and_computed_options(self):
+        lists = (
+            "import { Controller, Get } from '@nestjs/common';\n\n"
+            "@Controller({ path: ['lists', 'items'] })\n"
+            "export class ListsController {\n"
+            "  @Get(['/a', '/b'])\n"
+            "  pair() {}\n"
+            "  @Get(\n"
+            "    ':organizationId/projects/:projectId',\n"
+            "  )\n"
+            "  wrapped() {}\n"
+            "}\n"
+        )
+        shorthand = ("import { Controller, Get } from '@nestjs/common';\n\n"
+                     "@Controller({ path, host: 'x' })\n"
+                     "export class ShorthandController {\n  @Get()\n  list() {}\n}\n")
+        computed = ("import { Controller, Get } from '@nestjs/common';\n\n"
+                    "@Controller({ path: 'users/' + VERSION })\n"
+                    "export class ComputedController {\n  @Get()\n  list() {}\n}\n")
+        self.repo.write("lists/lists.controller.ts", lists)
+        self.repo.write("lists/shorthand.controller.ts", shorthand)
+        self.repo.write("lists/computed.controller.ts", computed)
+        self.repo.commit()
+        out = os.path.join(self.t, "nest-lists.json")
+        r = tool("routes.py", self.repo.root, "lists", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(Path(out).read_text(encoding="utf-8"))
+        self.assertCountEqual(rows, [
+            ["GET", "/lists/a", "lists/lists.controller.ts:6"],
+            ["GET", "/lists/b", "lists/lists.controller.ts:6"],
+            ["GET", "/items/a", "lists/lists.controller.ts:6"],
+            ["GET", "/items/b", "lists/lists.controller.ts:6"],
+            ["GET", "/lists/:organizationId/projects/:projectId", "lists/lists.controller.ts:10"],
+            ["GET", "/items/:organizationId/projects/:projectId", "lists/lists.controller.ts:10"],
+        ])
+
     def test_routes_laravel_web_group(self):
         path = "app/Http/routes.php"
         self.repo.write(path, '''<?php
