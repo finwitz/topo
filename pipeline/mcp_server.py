@@ -39,7 +39,7 @@ sys.path.insert(0, HERE)   # -I leaves the script's folder off the path
 import changes  # noqa: E402
 
 TOPO = os.path.dirname(HERE)
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 SOURCES = ("topo.config.json", "skeleton.json", "flows.json", "features.json")
 
 INSTRUCTIONS = """Topo maps are zoomable maps of software systems read from their code: applications, subsystems,

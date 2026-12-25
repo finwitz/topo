@@ -22,6 +22,7 @@ url() in urlpatterns, following include() prefixes from the URLconfs that no oth
 Spring in Java and Kotlin uses literal class and method mappings and cites the method name.
 NestJS in TypeScript reads @Controller classes and their @Get, @Post, @Put, @Patch, @Delete and @All
 methods, prefixed by app.setGlobalPrefix when the folder has exactly one such call.
+Next.js paths come from App Router handler files and Pages Router API files, without rewrites or basePath.
 Laravel's routes/web.php, routes/api.php (prefixed with /api) and app/Http/routes.php supply literal Route calls outside prefixed groups.
 Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
 result: a route registered dynamically will not appear.
@@ -712,11 +713,76 @@ def _js_mounts(text):
             prev_kind = "punct"
 
 
-def _collect_express(checkout, files):
-    texts = {}
-    for f in files:
-        with open(f, encoding="utf-8", errors="replace") as stream:
-            texts[os.path.normpath(f)] = stream.read()
+NEXT_EXPORT = re.compile(
+    r'\bexport\b\s*(?:(?:(?:async\s+)?function|const|let|var)\s+([\w$]+)|(default)\b|(?:const\s*)?\{([^{}]*)\})')
+NEXT_PARAM = re.compile(r'\[\[\.\.\.([^][/\n]+)\]\]|\[(\.\.\.)?([^][/\n]+)\]')
+
+
+def _next_exports(text):
+    """Exported names and their export lines, not examples in comments or strings."""
+    code = list(text)
+    i, prev = 0, "punct"
+    while i < len(text):
+        if text[i].isspace():
+            i += 1
+            continue
+        if text.startswith("//", i):
+            end = text.find("\n", i + 2)
+            end = len(text) if end < 0 else end
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = len(text) if end < 0 else end + 2
+        else:
+            end, prev, _ = _js_advance(text, i, prev)
+            if text[i] not in "'\"`/":
+                i = end
+                continue
+        code[i:end] = " " * (end - i)
+        i = end
+    line_of = _line_of(text)
+    for m in NEXT_EXPORT.finditer("".join(code)):
+        line = line_of(m.start())
+        if m[3] is None:
+            yield m[1] or m[2], line
+        else:
+            for spec in m[3].split(","):
+                name = re.fullmatch(r'\s*(?:[\w$]+\s+as\s+)?([\w$]+)\s*', spec)
+                if name:
+                    yield name[1], line
+
+
+def _collect_next(checkout, text, rel):
+    """Next.js paths are relative to the router folder, not the repository root."""
+    parts = rel.split("/")
+    if ".next" in parts or rel.endswith(".d.ts"):
+        return
+    _, pages, tail = ("/" + rel).partition("/pages/api/")
+    if pages:
+        segments = ["api", *os.path.splitext(tail)[0].split("/")]
+        if segments[-1] == "index":
+            segments.pop()
+    elif parts[-1] in ("route.ts", "route.js") and "app" in parts:
+        # A project itself can be named app. The router starts at the first app folder
+        # that is not a package root, even when the URL contains a later app segment.
+        router = next((i for i, part in enumerate(parts[:-1]) if part == "app"
+                       and not os.path.isfile(os.path.join(checkout, *parts[:i + 1], "package.json"))), None)
+        if router is None:
+            return
+        segments = parts[router + 1:-1]
+        if any(s.startswith("_") for s in segments):
+            return
+        segments = [s for s in segments if not (s.startswith("(") and s.endswith(")"))]
+    else:
+        return
+    path = NEXT_PARAM.sub(lambda m: "{%s%s}" % (m[1] or m[3], ":path" if m[1] or m[2] else ""), "/" + "/".join(segments))
+    for name, line in _next_exports(text):
+        if pages and name == "default":
+            yield "ANY", path, f"{rel}:{line}"
+        elif not pages and name in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+            yield name, path, f"{rel}:{line}"
+
+
+def _collect_express(checkout, texts):
     routers = {f: set(JS_ROUTER.findall(text)) for f, text in texts.items()}
     imports = {}
     for f, text in texts.items():
@@ -1126,7 +1192,18 @@ def collect(checkout, folder="."):
             prefix = "/api" if tail.endswith("/routes/api.php") else ""
             with open(f, encoding="utf-8", errors="replace") as stream:
                 rows.extend(_collect_laravel(stream.read(), rel, prefix))
-    rows.extend(_collect_express(checkout, sorted(walk(base, (".js", ".mjs", ".ts")))))
+    scripts = {}
+    for f in sorted(walk(base, (".js", ".mjs", ".ts", ".jsx", ".tsx"))):
+        rel = os.path.relpath(f, checkout).replace(os.sep, "/")
+        express = f.endswith((".js", ".mjs", ".ts"))
+        if not express and "/pages/api/" not in "/" + rel:
+            continue
+        with open(f, encoding="utf-8", errors="replace") as stream:
+            text = stream.read()
+        if express:
+            scripts[os.path.normpath(f)] = text
+        rows.extend(_collect_next(checkout, text, rel))
+    rows.extend(_collect_express(checkout, scripts))
     for f in sorted(walk(base, (".java", ".kt"))):
         with open(f, encoding="utf-8", errors="replace") as stream:
             rows.extend(_collect_spring(stream.read(), os.path.relpath(f, checkout).replace(os.sep, "/")))

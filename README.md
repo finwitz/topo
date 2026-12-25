@@ -269,7 +269,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # the change is read from the history
-      - uses: finwitz/topo@v0.5.0
+      - uses: finwitz/topo@v0.5.1
         with:
           map: .topo
 ```
@@ -352,10 +352,16 @@ summary. Anywhere else, `changes.py --comment FILE` writes the comment as Markdo
 paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
 
 `routes.py` reads NestJS controllers in `.ts` files. It combines the `@Controller` path, given as a
-string, a list of strings or `{ path }`, with each method's `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete` or `@All`
-(as `ANY`) path, keeps variables such as `:id` and cites the method's line. A list of paths gives a route for each path. It adds
-`app.setGlobalPrefix('api')` to every path only when the folder has exactly one such call with a
-literal prefix and no options. It skips computed paths and decorators inside comments; versioning is not read.
+string, a list of strings or `{ path }`, with the path of each method's `@Get`, `@Post`, `@Put`,
+`@Patch`, `@Delete` or `@All` (as `ANY`), keeps variables such as `:id` and cites the method's line.
+A list of paths gives a route for each path. It adds `app.setGlobalPrefix('api')` to every path only
+when the folder has exactly one such call with a literal prefix and no options. It skips computed
+paths and decorators inside comments; versioning is not read.
+
+For Next.js, `routes.py` cites exported handlers in `app/` (`route.ts` or `route.js`) and default
+exports in `pages/api/` (`ANY`). It drops route groups such as `(shop)`, reads `[id]` as `{id}` and
+`[...rest]` or `[[...rest]]` as `{rest:path}`. An `app/` folder containing `package.json` is a
+project root, not the router folder. It does not apply `basePath` or rewrites.
 
 `skim.py` reads Go package comments and documented exported functions, methods and types.
 It follows imports within the same Go module using the nearest `go.mod`, skipping `vendor/`
