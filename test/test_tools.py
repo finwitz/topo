@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 PIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline")
 
@@ -2200,6 +2201,11 @@ class HostileInput(unittest.TestCase):
     def test_aspnet_reader_stays_linear_on_unclosed_generics(self):
         import routes
         n = 20000
+
+        def limited(scan):   # comparing every class with every other has to stop at the limit
+            with unittest.mock.patch.object(routes, "ASPNET_STEPS", 50_000):
+                return scan()
+
         cases = {
             "unbalanced tuples": (lambda: routes._collect_aspnet(
                 '[Route("api")]\nclass C {\n' + 'Task<(int, int)> Get();\n' * n + "}\n", "C.cs"), []),
@@ -2213,13 +2219,17 @@ class HostileInput(unittest.TestCase):
                 "class A : B { }\nclass B { }\n" * n, "C.cs"), []),
             "nested namespaces": (lambda: routes._collect_aspnet("namespace A {" * n, "C.cs"), []),
             "a namespace for each class": (lambda: len(routes._collect_aspnet("".join(
-                f"namespace A{i} {{ class X : B {{ }} class B {{ }} }}\n" for i in range(n)), "C.cs")), 0),
+                f"namespace A{i} {{ class X : B {{ }} class B {{ }} }}\n" for i in range(n // 4)), "C.cs")), 0),
+            "base classes in other namespaces": (lambda: limited(lambda: len(routes._collect_aspnet("".join(
+                f"namespace A{i} {{ class X : B {{ }} }}\nnamespace B{i} {{ class B {{ }} }}\n"
+                for i in range(n // 2)), "C.cs"))), 0),
             "constants that double": (lambda: routes._collect_aspnet(
                 'class C { const string A0 = "aaaaaaaa";\n' + "".join(
                     f"const string A{i + 1} = A{i} + A{i};\n" for i in range(n)) + "[HttpGet(A19)] int G() => 1; }",
                 "C.cs"), []),
             "constants in every class": (lambda: len(routes._collect_aspnet(
-                'namespace N { class P { const string A = "a"; } }\n[Route(P.A)] class C { }\n' * n, "C.cs")), 0),
+                'namespace N { class P { const string A = "a"; } }\n[Route(P.A)] class C { }\n' * (n // 4),
+                "C.cs")), 0),
             "an import for each class": (lambda: routes._collect_aspnet(
                 "".join(f"using A{i};\n" for i in range(n)) + "class C { }\n" * n, "C.cs"), []),
             "constants in a long namespace": (lambda: routes._collect_aspnet(

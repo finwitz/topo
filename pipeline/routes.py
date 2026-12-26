@@ -1410,12 +1410,12 @@ class _AspNet:
             if found["routes"] is not None:
                 one["routes"] = (one["routes"] or []) + found["routes"]
         self.classes = list(whole.values())
-        self.named = {}
+        self.named = {}     # (class name, type parameters) -> namespace -> the classes
         self.holding = {}   # (class name, constant) -> the classes with both
         for number, one in enumerate(self.classes):
             one["number"] = number
             one["scope"] = (one["space"], one["file"], tuple(map(id, one["uses"])))
-            self.named.setdefault((one["name"], one["arity"]), []).append(one)
+            self.named.setdefault((one["name"], one["arity"]), {}).setdefault(one["space"], []).append(one)
             for constant in one["constants"]:
                 self.holding.setdefault((one["name"], constant), []).append(one)
 
@@ -1446,10 +1446,16 @@ class _AspNet:
         """The base class, None when it isn't in the project, or False when it isn't certain which it is."""
         key = (one["base"], one["scope"])
         if key not in self.found:
-            others = self.named.get(one["base"], ())
+            spaces = self.named.get(one["base"], {})
+            space = one["space"]
+            while space and space not in spaces and self.steps <= ASPNET_STEPS:
+                self.steps += 1
+                space = space.rpartition(".")[0]
+            # one in an enclosing namespace comes first, so the others are only compared when there is none
+            others = spaces.get(space) or (other for found in spaces.values() for other in found)
             best = self.nearest(one, others)
             same = best and all((b["routes"], b["base"]) == (best[0]["routes"], best[0]["base"]) for b in best)
-            self.found[key] = best[0] if same else False if others else None
+            self.found[key] = best[0] if same else False if spaces else None
         return self.found[key]
 
     def chain(self, one):
