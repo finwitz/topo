@@ -366,8 +366,10 @@ not read minimal APIs or prefixes added when the server starts.
 A controller without a `[Route]` takes the one of its nearest base class, which can be in another file or
 outside the folder you read, and it also lists the methods it inherits, under its own name. A partial
 class is read as one, whichever file holds its `[Route]`. An abstract or generic class lists nothing
-itself. When the class path is computed, or comes from a project's own attribute such as `[ApiRoute]`,
-only method paths starting with `/` or `~/` are listed.
+itself. A path can be built from string constants, as in `[Route(Paths.Api + "/users")]` or
+`[HttpGet($"{Paths.Users}/{{id}}")]`; the constants can be in any C# file of the repository. When the
+class path is computed another way, or comes from a project's own attribute such as `[ApiRoute]`, only
+method paths starting with `/` or `~/` are listed.
 
 `routes.py` reads NestJS controllers in `.ts` files. It combines the `@Controller` path, given as a
 string, a list of strings or `{ path }`, with the path of each method's `@Get`, `@Post`, `@Put`,

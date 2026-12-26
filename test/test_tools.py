@@ -471,6 +471,78 @@ public class OrdersController : global::Shop.Crud<Dictionary<string, (int, int)>
             Stores_Other='namespace Other { public partial class StoresController { [HttpGet("o")] int O() => 1; } }\n',
         ), ["GET /o Stores_Other.cs:1", "GET /stores/users Stores_Users.cs:4"])
 
+    def test_routes_aspnet_paths_from_constants(self):
+        paths = '''namespace Shop.Contracts;
+public static class ApiRoutes
+{
+    private const string Root = "api", Version = "v1";
+    public const string Base = Root + "/" + Version;
+    public static class Users
+    {
+        public const string All = Base + "/users";
+        public const string One = $"{All}/{{id:guid}}";
+        public const string Loop = Again, Again = Loop;
+        public static readonly string Late = "late";
+    }
+}
+'''
+        users = '''using Shop.Contracts;
+namespace Shop.Web;
+public class UsersController : Controller
+{
+    private const string Mine = @"/mine";
+    [HttpGet(ApiRoutes.Users.All)]
+    public IActionResult All() => Ok();
+    [HttpGet(global::Shop.Contracts.ApiRoutes.Users.One, Name = nameof(One))]
+    public IActionResult One(Guid id) => Ok();
+    [HttpPost(Mine + "/{" + nameof(id) + "}")]
+    public IActionResult Add(int id) => Ok();
+    [HttpPut(ApiRoutes.Users.Loop)]
+    public IActionResult Loop() => Ok();
+    [HttpPut(ApiRoutes.Users.Late)]
+    public IActionResult Late() => Ok();
+    [HttpPut(ApiRoutes.Users.Missing)]
+    public IActionResult Missing() => Ok();
+    [HttpPut(Text.Lower("x"))]
+    public IActionResult Called() => Ok();
+}
+'''
+        expected = [
+            "GET /api/v1/users app/Users.cs:7",
+            "GET /api/v1/users/{id} app/Users.cs:9",
+            "POST /mine/{id} app/Users.cs:11",
+        ]
+        self.assertEqual(self.aspnet(shared__Paths=paths, app__Users=users), expected)
+        self.assertEqual(self.aspnet("app"), expected)
+
+    def test_routes_aspnet_constant_is_the_one_in_scope(self):
+        def paths(space, value):
+            return f'namespace {space};\npublic static class Paths {{ public const string Api = "{value}"; }}\n'
+        def user(name, head):
+            return f'{head}\n[Route(Paths.Api)]\npublic class {name}Controller : Controller {{ [HttpGet("x")] public int X() => 1; }}\n'
+        self.assertEqual(self.aspnet(
+            a__Paths=paths("Shop", "enclosing"), b__Paths=paths("Other", "imported"), c__Paths=paths("Third", "third"),
+            c__In=user("In", "using Other;\nnamespace Shop.Web;"),    # an enclosing namespace comes first
+            c__Use=user("Use", "using Other;\nnamespace Elsewhere;"),  # then an imported one
+            c__Near=user("Near", "namespace Elsewhere;"),              # then the closest folder
+            d__Unsure=user("Unsure", "namespace Elsewhere;")), [
+            "GET /enclosing/x c/In.cs:4",
+            "GET /imported/x c/Use.cs:4",
+            "GET /third/x c/Near.cs:3",
+        ])
+
+    def test_routes_aspnet_constant_of_a_base_or_an_outer_class(self):
+        self.assertEqual(self.aspnet(
+            Base='public abstract class Base : Controller { protected const string Prefix = "base"; }\n',
+            Items='[Route(Prefix)]\npublic class ItemsController : Base { [HttpGet("a")] public int A() => 1; }\n',
+            Outer='''public static class Outer
+{
+    const string Prefix = "outer";
+    [Route(Prefix)]
+    public class InnerController : Controller { [HttpGet("b")] public int B() => 1; }
+}
+'''), ["GET /base/a Items.cs:2", "GET /outer/b Outer.cs:5"])
+
     def test_routes_aspnet_unknown_class_path_lists_only_absolute_paths(self):
         body = '{ [HttpGet("list")] public int List() => 1;\n[HttpGet("~/health")] public int Health() => 1; }\n'
         self.assertEqual(self.aspnet(
@@ -1895,6 +1967,7 @@ class Contracts(unittest.TestCase):
                 ("DELETE", "/api/users/2"): "method",
             })
         # other servers tell upper and lower case apart
+        sys.path.insert(0, PIPE)
         import contracts
         self.assertEqual(contracts.Served([("GET", "/items", "api/items.py:4")], "HEAD").check("GET", "/Items")[0], "missing")
 
@@ -2139,6 +2212,18 @@ class HostileInput(unittest.TestCase):
             "many classes with one name": (lambda: routes._collect_aspnet(
                 "class A : B { }\nclass B { }\n" * n, "C.cs"), []),
             "nested namespaces": (lambda: routes._collect_aspnet("namespace A {" * n, "C.cs"), []),
+            "a namespace for each class": (lambda: len(routes._collect_aspnet("".join(
+                f"namespace A{i} {{ class X : B {{ }} class B {{ }} }}\n" for i in range(n)), "C.cs")), 0),
+            "constants that double": (lambda: routes._collect_aspnet(
+                'class C { const string A0 = "aaaaaaaa";\n' + "".join(
+                    f"const string A{i + 1} = A{i} + A{i};\n" for i in range(n)) + "[HttpGet(A19)] int G() => 1; }",
+                "C.cs"), []),
+            "constants in every class": (lambda: len(routes._collect_aspnet(
+                'namespace N { class P { const string A = "a"; } }\n[Route(P.A)] class C { }\n' * n, "C.cs")), 0),
+            "one long expression": (lambda: routes._collect_aspnet(
+                'class C { const string A = "aaaaaaaa"; [HttpGet(A' + " + A" * n + ")] int G() => 1; }", "C.cs"), []),
+            "open holes": (lambda: routes._collect_aspnet(
+                'class C { [HttpGet($"' + "{a" * n + '")] int G() => 1; }', "C.cs")[1:], []),
             "every method in every class": (lambda: len(routes._collect_aspnet(
                 "abstract class B {" + '[HttpGet("a")] int G() => 1;\n' * 5000 + "}"
                 + "class D : B { }\n" * 5000, "C.cs")) <= routes.ASPNET_STEPS, True),

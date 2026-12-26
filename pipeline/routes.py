@@ -37,8 +37,9 @@ and Order are ignored; a method [Route] supplies the path when the [Http...] att
 computed method [Route] skips the method.
 A class with no [Route] takes that of the nearest base class that has one, found in any file, the parts of
 a partial class are read as one, and a class also serves the actions it inherits. An abstract or generic
-class serves none itself. Where the class path is computed, or set by a project's own ...Route attribute,
-only method paths starting with / or ~/ are listed.
+class serves none itself. A path can use string constants (const string), nameof(...), + and $"...", with
+each constant looked up by its class in any file. Where the class path is computed another way, or set by
+a project's own ...Route attribute, only method paths starting with / or ~/ are listed.
 [controller] and [action] are filled in lower case, with an Async suffix dropped from the action name,
 {id:int} and {id?} are written as {id} and {*rest} as {rest:path}; method paths starting with / or ~/
 replace the class path, computed paths are skipped, a method with no path on itself or its class is
@@ -950,6 +951,7 @@ CS_TOKEN = re.compile(
     r'|@?[A-Za-z_]\w*|\w+|[^\s]', re.S)
 CS_STRING = re.compile(r'"(?:\\.|[^"\\\n])*"|@"(?:""|[^"])*"', re.S)
 CS_IDENT = re.compile(r"@?[A-Za-z_]\w*")
+CS_HOLE = re.compile(r"\{\{|\}\}|\{([^{}]*)\}|(?:\\.|[^{}\\])+|[{}\\]")
 CS_CLASS = re.compile(r"\bclass\s+@?([A-Za-z_]\w*)")
 ASPNET_METHODS = {"HttpGet": "GET", "HttpPost": "POST", "HttpPut": "PUT",
                   "HttpPatch": "PATCH", "HttpDelete": "DELETE"}
@@ -1032,16 +1034,69 @@ def _cs_attributes(words, i):
     return attrs, j + 1
 
 
-def _cs_literal(tokens):
-    """The value of a literal attribute argument, or None when the argument is computed."""
-    if not tokens:
-        return ""
-    if len(tokens) != 1 or not CS_STRING.fullmatch(tokens[0]):
-        return None
-    raw = tokens[0]
-    if raw.startswith("@"):
-        return raw[2:-1].replace('""', '"')
-    return re.sub(r"\\(.)", r"\1", raw[1:-1])
+def _cs_term(tokens, i):
+    """One operand of a string expression at tokens[i]: (its pieces, the next index), or (None, i) when it
+    isn't a string, nameof(...) or a name. A piece is text, or a name such as ("Paths", "Api") to look up."""
+    token = tokens[i] if i < len(tokens) else ""
+    if CS_STRING.fullmatch(token):
+        if token.startswith("@"):
+            return [token[2:-1].replace('""', '"')], i + 1
+        return [re.sub(r"\\(.)", r"\1", token[1:-1])], i + 1
+    if token.startswith("$") and CS_STRING.fullmatch(token[1:]):
+        pieces = []
+        for m in CS_HOLE.finditer(token[2:-1]):
+            if m[1] is None:
+                pieces.append({"{{": "{", "}}": "}"}.get(m[0]) or re.sub(r"\\(.)", r"\1", m[0]))
+                continue
+            inner = CS_TOKEN.findall(m[1])
+            found, end = _cs_term(inner, 0)
+            if found is None or end != len(inner):
+                return None, i
+            pieces += found
+        return pieces, i + 1
+    named = token == "nameof" and tokens[i + 1:i + 2] == ["("]
+    if named:
+        i += 2
+    if tokens[i:i + 3] == ["global", ":", ":"]:
+        i += 3
+    names = []
+    while i < len(tokens) and CS_IDENT.fullmatch(tokens[i]):
+        names.append(tokens[i].lstrip("@"))
+        i += 1
+        if i < len(tokens) and tokens[i] == ".":
+            i += 1
+            continue
+        if named:
+            return ([names[-1]], i + 1) if tokens[i:i + 1] == [")"] else (None, i)
+        return [tuple(names)], i
+    return None, i
+
+
+def _cs_string(tokens):
+    """The value of a string expression: text, or a tuple of pieces when constants are to be looked up in it
+    (see _cs_term), or None when it is computed another way."""
+    pieces = []
+    i = 0
+    while True:
+        found, i = _cs_term(tokens, i)
+        if found is None:
+            return None
+        pieces += found
+        if i == len(tokens):
+            break
+        if tokens[i] != "+":
+            return None
+        i += 1
+    return "".join(pieces) if all(isinstance(piece, str) for piece in pieces) else tuple(pieces)
+
+
+def _cs_constants(tokens):
+    """The strings that `const string A = "x", B = A + "/y"` declares, from the tokens after `string`."""
+    constants = {}
+    for part in _aspnet_arguments(tokens):
+        if len(part) > 2 and part[1] == "=" and CS_IDENT.fullmatch(part[0]):
+            constants[part[0].lstrip("@")] = _cs_string(part[2:])
+    return constants
 
 
 def _aspnet_arguments(tokens):
@@ -1064,8 +1119,8 @@ def _aspnet_arguments(tokens):
 
 
 def _aspnet_template(args):
-    """The route template of an ASP.NET attribute, ASPNET_NO_PATH when no path is given, or None when
-    it is computed. An empty string is the root path, not a missing path.
+    """The route template of an ASP.NET attribute (see _cs_string), ASPNET_NO_PATH when no path is given, or
+    None when it is computed. An empty string is the root path, not a missing path.
 
     The first unnamed argument is the path. A named Template argument is the path too; other named
     arguments, such as Name and Order, are ignored.
@@ -1078,13 +1133,13 @@ def _aspnet_template(args):
             continue
         if len(part) >= 2 and re.fullmatch(r"[A-Za-z_]\w*", part[0]) and part[1] == "=":
             if part[0].lower() == "template":
-                literal = _cs_literal(part[2:])
+                literal = _cs_string(part[2:])
                 if literal is None:
                     return None
                 if template is ASPNET_NO_PATH:
                     template = literal
             continue
-        return _cs_literal(part)
+        return _cs_string(part)
     return template
 
 
@@ -1186,8 +1241,8 @@ def _aspnet_actions(pending, name, cite, override):
 
 
 def _aspnet_classes(text, rel):
-    """The classes of one C# file, with the routes that their attributes and their methods' declare.
-    "routes" is None when a class declares none, and lacks those that are computed."""
+    """The classes of one C# file, with the routes that their attributes and their methods' declare and their
+    string constants. "routes" is None when a class declares none, and lacks those that are computed."""
     raw = [(m.group(), m.start()) for m in CS_TOKEN.finditer(text)
            if not m.group().startswith(("//", "/*"))]
     words = [w for w, _ in raw]
@@ -1195,6 +1250,7 @@ def _aspnet_classes(text, rel):
     classes = []
     stack = []       # class contexts (dict), namespace blocks (None) and method bodies ("body")
     spaces = [""]    # the namespace of each open block that isn't a class or a body
+    uses = set()     # the namespaces the file imports
     pending = []
     modifiers = set()
     in_member = False
@@ -1241,6 +1297,20 @@ def _aspnet_classes(text, rel):
             modifiers.clear()
             i = end + 1
             continue
+        elif word == "using" and top is None:
+            end = i + 1
+            while end < len(words) and (words[end] == "." or CS_IDENT.fullmatch(words[end])):
+                end += 1
+            uses.add("".join(words[i + 1:end]))
+            i = end
+            continue
+        elif word == "const" and isinstance(top, dict) and words[i + 1:i + 2] in (["string"], ["String"]):
+            end = i + 2
+            while end < len(words) and words[end] != ";":
+                end += 1
+            top["constants"].update(_cs_constants(words[i + 2:end]))
+            i = end
+            continue
         elif (
             word == "class"
             and isinstance(top, (dict, type(None)))
@@ -1263,7 +1333,8 @@ def _aspnet_classes(text, rel):
                         routes.append(literal)
             found = {"name": name, "arity": arity, "base": base, "space": spaces[-1], "file": rel,
                      "abstract": "abstract" in modifiers or arity > 0, "partial": "partial" in modifiers,
-                     "routes": routes, "actions": []}
+                     "routes": routes, "actions": [], "constants": {}, "uses": uses,
+                     "path": (top["path"][-9:] if top else ()) + (name,)}   # with the classes it is nested in
             classes.append(found)
             if end < len(words) and words[end] == "{":   # class Name; has no body
                 stack.append(found)
@@ -1315,87 +1386,161 @@ def _aspnet_classes(text, rel):
     return classes
 
 
-def _aspnet_rows(classes, listed=lambda found: True):
-    """The routes of the listed classes. A class without a [Route] takes that of the nearest base class that
-    has one, and a class serves the actions it inherits under its own name. An abstract or generic class
-    serves none itself."""
-    whole = {}       # the parts of a partial class make one class
-    for number, found in enumerate(classes):
-        key = (found["space"], found["name"], found["arity"], None if found["partial"] else number)
-        if key not in whole:
-            whole[key] = dict(found, actions=list(found["actions"]), listed=listed(found))
-            continue
-        one = whole[key]
-        one["actions"] += found["actions"]
-        one["base"] = one["base"] or found["base"]
-        one["abstract"] |= found["abstract"]
-        one["listed"] |= listed(found)
-        if found["routes"] is not None:
-            one["routes"] = (one["routes"] or []) + found["routes"]
-    named = {}
-    for one in whole.values():
-        named.setdefault((one["name"], one["arity"]), []).append(one)
+class _AspNet:
+    """The classes of a project, to look up the base classes and the constants they name."""
 
-    nearest = {}
+    def __init__(self, classes, listed):
+        self.steps = 0   # no input makes a scan run long: a real project stays far below ASPNET_STEPS
+        self.found = {}
+        whole = {}       # the parts of a partial class make one class
+        for number, found in enumerate(classes):
+            key = (found["space"], found["path"], found["arity"], None if found["partial"] else number)
+            if key not in whole:
+                whole[key] = dict(found, actions=list(found["actions"]), constants=dict(found["constants"]),
+                                  uses=set(found["uses"]), listed=listed(found))
+                continue
+            one = whole[key]
+            one["actions"] += found["actions"]
+            one["constants"].update(found["constants"])
+            one["uses"] |= found["uses"]
+            one["base"] = one["base"] or found["base"]
+            one["abstract"] |= found["abstract"]
+            one["listed"] |= listed(found)
+            if found["routes"] is not None:
+                one["routes"] = (one["routes"] or []) + found["routes"]
+        self.classes = list(whole.values())
+        self.named = {}
+        self.holding = {}   # (class name, constant) -> the classes with both
+        for number, one in enumerate(self.classes):
+            one["number"] = number
+            self.named.setdefault((one["name"], one["arity"]), []).append(one)
+            for constant in one["constants"]:
+                self.holding.setdefault((one["name"], constant), []).append(one)
 
-    def base_of(one):
-        """The base class: of those with its name, one in an enclosing namespace, then the closest by folder.
-        False when several are as close and differ in their routes."""
+    def nearest(self, one, others):
+        """Which of the others a name in class `one` means: one in an enclosing namespace, then one in a
+        namespace its file imports, then the closest by folder. Several when they are as close."""
         folder = one["file"].split("/")[:-1]
-        key = (one["base"], one["space"], tuple(folder))
-        if key not in nearest:
-            best, rank = [], None
-            for other in named.get(one["base"], ()):
-                inside = (one["space"] + ".").startswith(other["space"] + ".") or not other["space"]
-                shared = 0
-                for a, b in zip(folder, other["file"].split("/")[:-1]):
-                    if a != b:
-                        break
-                    shared += 1
-                this = (len(other["space"]) + 1 if inside else 0, shared)
-                if rank is None or this > rank:
-                    best, rank = [other], this
-                elif this == rank:
-                    best.append(other)
-            same = all((b["routes"], b["base"]) == (best[0]["routes"], best[0]["base"]) for b in best)
-            nearest[key] = (best[0] if same else False) if best else None
-        return nearest[key]
+        best, rank = [], None
+        for other in others:
+            self.steps += 1
+            if self.steps > ASPNET_STEPS:
+                return []
+            space = other["space"]
+            shared = 0
+            for a, b in zip(folder, other["file"].split("/")[:-1]):
+                if a != b:
+                    break
+                shared += 1
+            inside = not space or (one["space"] + ".").startswith(space + ".")
+            this = (len(space) + 2 if inside else 1 if space in one["uses"] else 0, shared)
+            if rank is None or this > rank:
+                best, rank = [other], this
+            elif this == rank:
+                best.append(other)
+        return best
 
-    rows = []
-    steps = 0        # no input makes this run long: a real project stays far below both limits
-    for one in whole.values():
-        if one["abstract"] or not one["listed"]:
-            continue
+    def base_of(self, one):
+        """The base class, None when it isn't in the project, or False when it isn't certain which it is."""
+        key = (one["base"], one["space"], one["file"])
+        if key not in self.found:
+            others = self.named.get(one["base"], ())
+            best = self.nearest(one, others)
+            same = best and all((b["routes"], b["base"]) == (best[0]["routes"], best[0]["base"]) for b in best)
+            self.found[key] = best[0] if same else False if others else None
+        return self.found[key]
+
+    def chain(self, one):
+        """A class and its base classes, nearest first, and whether that is all of them that the project has."""
         chain = [one]
-        while chain[-1] and chain[-1]["base"] and len(chain) < 16:
-            chain.append(base_of(chain[-1]))
-        # when the class it derives from isn't certain, neither is its path
-        prefixes = [] if chain[-1] is False or len(chain) == 16 else [None]
-        chain = [c for c in chain if c]
-        for c in chain:
-            if c["routes"] is not None:
-                prefixes = c["routes"]
-                break
-        name = one["name"]
-        controller = (name[:-10] if name.lower().endswith("controller") else name).lower()
-        overridden = set()
-        for c in chain:
-            for declared in c["actions"]:
-                steps += 1
-                if declared["name"] in overridden:
-                    continue
-                for method, template in declared["routes"]:
-                    absolute = template is not None and template.startswith(("/", "~/"))
-                    for prefix in [None] if absolute else prefixes:
-                        steps += 1
-                        if steps > ASPNET_STEPS:
-                            return rows
-                        if prefix is None and template is None:
+        while chain[-1]["base"] and len(chain) < 16:
+            base = self.base_of(chain[-1])
+            if not base:
+                return chain, base is None
+            chain.append(base)
+        return chain, len(chain) < 16
+
+    def constant(self, one, names, depth):
+        """The value of a constant as class `one` names it, or None."""
+        key = (one["number"], names)
+        if key not in self.found and self.steps <= ASPNET_STEPS:
+            self.found[key] = None   # a constant that needs itself has no value
+            name = names[-1]
+            if len(names) > 1:
+                owners = [c for c in self.holding.get(names[-2:], ()) if self.within(c, names[:-1])]
+                owners = self.nearest(one, owners)
+            else:
+                owners = [c for c in self.chain(one)[0] if name in c["constants"]][:1]
+                for n in range(len(one["path"]) - 1, 0, -1):   # the classes it is nested in
+                    if not owners:
+                        owners = [c for c in self.holding.get((one["path"][n - 1], name), ())
+                                  if self.within(c, one["path"][:n]) and c["space"] == one["space"]]
+                        owners = self.nearest(one, owners)
+            values = {self.text(c, c["constants"][name], depth + 1) for c in owners[:20]}
+            self.found[key] = values.pop() if len(values) == 1 else None
+        return self.found.get(key)
+
+    def within(self, one, names):
+        """Is `names` the end of the class's full name?"""
+        self.steps += 1
+        full = tuple(one["space"].split(".")) + one["path"]
+        return self.steps <= ASPNET_STEPS and full[-len(names):] == names
+
+    def text(self, one, value, depth=0):
+        """A path or constant of class `one` (see _cs_string) as text, or None when part of it isn't known."""
+        if not isinstance(value, tuple):
+            return value
+        out = ""
+        for piece in value:
+            more = self.constant(one, piece, depth) if isinstance(piece, tuple) and depth < 20 else piece
+            if not isinstance(more, str) or len(out) + len(more) > 2000:
+                return None
+            out += more
+        return out
+
+    def routes(self):
+        """The routes of the listed classes. A class without a [Route] takes that of the nearest base class
+        that has one, and a class serves the actions it inherits under its own name. An abstract or generic
+        class serves none itself."""
+        paths = [None if c["routes"] is None else
+                 [text for text in (self.text(c, value) for value in c["routes"]) if text is not None]
+                 for c in self.classes]
+        actions = [[(declared, [(method, value, self.text(c, value)) for method, value in declared["routes"]])
+                    for declared in c["actions"]] for c in self.classes]
+        rows = []
+        for one in self.classes:
+            if one["abstract"] or not one["listed"]:
+                continue
+            chain, certain = self.chain(one)
+            # when the class it derives from isn't certain, neither is its path
+            prefixes = next((paths[c["number"]] for c in chain if c["routes"] is not None), [None] if certain else [])
+            name = one["name"]
+            controller = (name[:-10] if name.lower().endswith("controller") else name).lower()
+            overridden = set()
+            for c in chain:
+                for declared, routes in actions[c["number"]]:
+                    self.steps += 1
+                    if declared["name"] in overridden:
+                        continue
+                    for method, value, template in routes:
+                        if template is None and value is not None:
                             continue
-                        rows.append((method, _aspnet_join(prefix or "", template or "", controller,
-                                                           declared["action"]), declared["cite"]))
-            overridden.update(d["name"] for d in c["actions"] if d["override"])
-    return rows
+                        absolute = template is not None and template.startswith(("/", "~/"))
+                        for prefix in [None] if absolute else prefixes:
+                            self.steps += 1
+                            if self.steps > ASPNET_STEPS:
+                                return rows
+                            if prefix is None and template is None:
+                                continue
+                            rows.append((method, _aspnet_join(prefix or "", template or "", controller,
+                                                               declared["action"]), declared["cite"]))
+                overridden.update(d["name"] for d in c["actions"] if d["override"])
+        return rows
+
+
+def _aspnet_rows(classes, listed=lambda found: True):
+    """The routes of the listed classes; the others are there for their base classes and constants."""
+    return _AspNet(classes, listed).routes()
 
 
 def _collect_aspnet(text, rel):
@@ -1404,8 +1549,8 @@ def _collect_aspnet(text, rel):
 
 
 def _aspnet_app(checkout, base):
-    """The routes of the ASP.NET Core controllers under base. A base class, or a part of a partial class, is
-    looked up in the whole checkout, as projects often keep them in a shared folder."""
+    """The routes of the ASP.NET Core controllers under base. A base class, a part of a partial class or a
+    class of constants is looked up in the whole checkout, as projects often keep them in a shared folder."""
     classes = []
     listed = set()
     elsewhere = {}   # class name -> files not read yet that declare it
@@ -1434,6 +1579,10 @@ def _aspnet_app(checkout, base):
         wanted = [found["base"][0]] if found["base"] and found["base"][0] not in known else []
         if found["partial"] and found["file"] in listed:
             wanted.append(found["name"])
+        values = [*(found["routes"] or ()), *found["constants"].values(),
+                  *(value for declared in found["actions"] for _, value in declared["routes"])]
+        wanted += sorted({piece[-2] for value in values if isinstance(value, tuple)
+                          for piece in value if isinstance(piece, tuple) and len(piece) > 1})
         for name in wanted:
             for f, rel in elsewhere.pop(name, ()):
                 if rel not in read:
