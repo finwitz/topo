@@ -269,7 +269,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # the change is read from the history
-      - uses: finwitz/topo@v0.7.0
+      - uses: finwitz/topo@v0.8.0
         with:
           map: .topo
 ```
