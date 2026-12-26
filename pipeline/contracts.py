@@ -116,9 +116,14 @@ def git(repo, *args, binary=False):
     return r.stdout if binary else r.stdout.decode(errors="replace").strip()
 
 
-def snapshot(repo, commit, dest, folder=""):
-    """Extract `folder` of `repo` at `commit` into `dest`: committed files only, the repository untouched."""
-    args = ["archive", commit] + (["--", folder] if folder.strip("/.") else [])
+def snapshot(repo, commit, dest, folder="", served=False):
+    """Extract `folder` of `repo` at `commit` into `dest`: committed files only, the repository untouched.
+    With `served`, for reading the routes in it, a folder with C# files brings all of the repository's: a
+    controller can take its path from a base class in another project."""
+    folder = folder.strip("/") if folder.strip("/.") else ""
+    args = ["archive", commit] + (["--", folder] if folder else [])
+    if served and folder and ".cs\0" in git(repo, "ls-tree", "-rz", "--name-only", commit, "--", folder) + "\0":
+        args.append(":(top,glob)**/*.cs")
     checkout.extract(git(repo, *args, binary=True), dest)
 
 
@@ -145,23 +150,27 @@ def path_matches(route, call):
     return len(route) == len(call) and all(r == "*" or c == "*" or r == c for r, c in zip(route, call))
 
 
+CS_SITE = re.compile(r"\.cs:\d+$")
+
+
 class Served:
-    """A target's routes at one commit."""
+    """A target's routes at one commit. ASP.NET ignores case in a path, so a route from a C# file does too."""
 
     def __init__(self, rows, label):
-        self.rows = [(m.upper(), p, loc, segments(p)) for m, p, loc in rows]
+        self.rows = [(m.upper(), p, loc, segments(p.lower() if CS_SITE.search(loc) else p)) for m, p, loc in rows]
         self.label = label
 
     def check(self, method, path):
         """('served', [rows]) | ('method', [rows with the path under other methods]) | ('missing', [hints])."""
         segs = segments(path)
-        hits = [r for r in self.rows if path_matches(r[3], segs)]
+        lower = segments(path.lower())
+        hits = [r for r in self.rows if path_matches(r[3], lower if CS_SITE.search(r[2]) else segs)]
         if hits and (method is None or any(r[0] in (method, "ANY") for r in hits)):  # ANY: a Django view open to every method
             return "served", [r for r in hits if method is None or r[0] in (method, "ANY")]
         if hits:
             return "method", hits
-        first = segs[0] if segs else ""
-        return "missing", [r for r in self.rows if r[3][:1] == [first]][:4]
+        return "missing", [r for r in self.rows
+                           if r[3][:1] == ((lower if CS_SITE.search(r[2]) else segs)[:1] or [""])][:4]
 
 
 def target_routes(target, commit, cache, folder=None, label=None):
@@ -184,7 +193,7 @@ def target_routes(target, commit, cache, folder=None, label=None):
                 if m.upper() in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")]
     else:
         with tempfile.TemporaryDirectory() as tmp:
-            snapshot(repo, commit, tmp, folder)
+            snapshot(repo, commit, tmp, folder, served=True)
             rows = routes.collect(tmp, folder or ".")
     base = (target.get("base_path") or "").rstrip("/")
     served = Served([(m, base + p, loc) for m, p, loc in rows], label or commit[:9])
@@ -209,6 +218,26 @@ def statement_end(text, i):
             return i
         i += 1
     return i
+
+
+def fetch_method(text, i):
+    """The method in the options of the fetch call whose arguments go on at i, and of no later call."""
+    depth, start, n = 0, i, min(len(text), i + 2000)
+    while i < n:
+        c = text[i]
+        if c in "\"'`":     # a bracket in a string closes nothing
+            i += 1
+            while i < n and text[i] != c and (c == "`" or text[i] != "\n"):
+                i += 2 if text[i] == "\\" else 1
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth < 0:
+                break
+        i += 1
+    m = FETCH_METHOD.search(text[start:i])
+    return m.group(1).upper() if m else "GET"
 
 
 def mentions(expr, names, bases, patterns):
@@ -260,8 +289,8 @@ def infer_method(text, start, end):
         if m:
             return m.group(1).upper()
     if FETCH_BEFORE.search(before.rstrip("frb")):
-        m = FETCH_METHOD.search(text[end:end + 400])
-        return m.group(1).upper() if m else "GET"
+        close = text.find(text[start], end, end + 2000) if text[start] in "\"'`" else -1
+        return fetch_method(text, close + 1 if close >= 0 else end)
     m = URL_VAR_BEFORE.search(before)
     if m:  # url = f"{BASE}/x" ... client.post(url): follow the variable to its request
         var = re.escape(m.group("var"))
@@ -273,8 +302,7 @@ def infer_method(text, start, end):
                 return found.group(1).upper()
         found = re.search(r"\bfetch\s*\(\s*" + var + r"\b", after)
         if found:
-            fm = FETCH_METHOD.search(after[found.end():found.end() + 400])
-            return fm.group(1).upper() if fm else "GET"
+            return fetch_method(after, found.end())
     return None
 
 
@@ -396,7 +424,7 @@ def pin_routes(caller, caller_commit, target, info, cache):
     if info["kind"] == "vendored" and not target.get("openapi"):
         inner = os.path.join(info["path"], folder).rstrip("/.")
         with tempfile.TemporaryDirectory() as tmp:
-            snapshot(os.path.expanduser(caller["repo"]), caller_commit, tmp, inner)
+            snapshot(os.path.expanduser(caller["repo"]), caller_commit, tmp, inner, served=True)
             return Served(routes.collect(tmp, inner), f"the vendored copy in {info['path']}")
     return None
 

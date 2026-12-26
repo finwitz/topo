@@ -1867,6 +1867,37 @@ class Contracts(unittest.TestCase):
         calls = lambda rep: rep["contracts"][0]["callers"][0]["calls"]
         self.assertEqual(calls(json.loads(Path(out).read_text(encoding="utf-8"))), calls(direct))   # the same checks as from the clones
 
+    def test_an_aspnet_server_with_its_base_class_in_another_project(self):
+        self.platform.write("Shared/Base.cs", '[Route("api/[controller]")]\npublic abstract class Base : Controller { }\n')
+        self.platform.write("Web/Users.cs", '''public class UsersController : Base
+{
+    [HttpGet("{id:int}")]
+    public IActionResult Get(int id) => Ok();
+    [HttpPost("Search")]
+    public IActionResult Search() => Ok();
+}
+''')
+        self.platform.commit("an ASP.NET server")
+        self.shop.write("web/api.ts", "\n".join([
+            "export const one = (id) => fetch(`${PLATFORM_URL}/api/Users/${id}`);",
+            "export const find = () => fetch(`${PLATFORM_URL}/api/users/search?q=:)`, {",
+            "  headers: { note: `(` }, body: JSON.stringify({ close: ')' }), method: 'POST' });",
+            "export const gone = () => fetch(`${PLATFORM_URL}/api/Users/1/avatar`);",
+            "export const last = () => fetch(`${PLATFORM_URL}/api/users/2`, { method: 'DELETE' });", ""]))
+        self.shop.commit()
+        for folder in ("Web", "Web/"):
+            r, rep = self.run_check([self.caller()], {"repo": self.platform.root, "folder": folder})
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertEqual({(c["method"], c["path"]): c["target"] for c in rep["contracts"][0]["callers"][0]["calls"]}, {
+                ("GET", "/api/Users/${id}"): "served",
+                ("POST", "/api/users/search"): "served",
+                ("GET", "/api/Users/1/avatar"): "missing",
+                ("DELETE", "/api/users/2"): "method",
+            })
+        # other servers tell upper and lower case apart
+        import contracts
+        self.assertEqual(contracts.Served([("GET", "/items", "api/items.py:4")], "HEAD").check("GET", "/Items")[0], "missing")
+
     def test_a_caller_without_bases_is_a_bad_contract(self):
         self.write_shop()
         r, _ = self.run_check([{"name": "Shop", "repo": self.shop.root}])

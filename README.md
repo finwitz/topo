@@ -403,7 +403,7 @@ supplies as an object, and the routes of engines.
 To keep a map current, `drift.py` lists the boxes whose cited lines changed since the mapped commit,
 grouped by area, so only those agents run again, and the features they build when the map has a
 Features view. `contracts.py` checks every route a caller uses
-against the routes its target serves.
+against the routes its target serves; for an ASP.NET server it ignores case in paths, as ASP.NET does.
 
 ### Android app packages
 
