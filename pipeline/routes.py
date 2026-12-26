@@ -34,7 +34,11 @@ concern that is a gem's object and an engine's own routes are left out.
 ASP.NET Core in C# uses literal class [Route("...")] paths and method [HttpGet], [HttpPost], [HttpPut],
 [HttpPatch] and [HttpDelete] paths. The path is the first unnamed argument or Template = ..., and Name
 and Order are ignored; a method [Route] supplies the path when the [Http...] attribute has none, and a
-computed method [Route] skips the method. An empty template is the root path.
+computed method [Route] skips the method.
+A class with no [Route] takes that of the nearest base class that has one, found in any file, the parts of
+a partial class are read as one, and a class also serves the actions it inherits. An abstract or generic
+class serves none itself. Where the class path is computed, or set by a project's own ...Route attribute,
+only method paths starting with / or ~/ are listed.
 [controller] and [action] are filled in lower case, with an Async suffix dropped from the action name,
 {id:int} and {id?} are written as {id} and {*rest} as {rest:path}; method paths starting with / or ~/
 replace the class path, computed paths are skipped, a method with no path on itself or its class is
@@ -946,11 +950,13 @@ CS_TOKEN = re.compile(
     r'|@?[A-Za-z_]\w*|\w+|[^\s]', re.S)
 CS_STRING = re.compile(r'"(?:\\.|[^"\\\n])*"|@"(?:""|[^"])*"', re.S)
 CS_IDENT = re.compile(r"@?[A-Za-z_]\w*")
+CS_CLASS = re.compile(r"\bclass\s+@?([A-Za-z_]\w*)")
 ASPNET_METHODS = {"HttpGet": "GET", "HttpPost": "POST", "HttpPut": "PUT",
                   "HttpPatch": "PATCH", "HttpDelete": "DELETE"}
 ASPNET_CATCH_ALL = re.compile(r"\{\*{1,2}([A-Za-z_]\w*)\}")
 ASPNET_PARAM = re.compile(r"\{([A-Za-z_]\w*)(?::[^{}]*)?\??\}")
 ASPNET_NO_PATH = object()
+ASPNET_STEPS = 500_000
 
 
 def _cs_attributes(words, i):
@@ -1106,18 +1112,91 @@ def _aspnet_join(class_template, method_template, controller, action):
     return _join_path(class_path, method_path)
 
 
-def _collect_aspnet(text, rel):
-    """Read attribute routes from ASP.NET Core controllers in one C# file."""
-    if "Route" not in text and "Http" not in text:
-        return []
+def _cs_type_arguments(words, i):
+    """Count the type arguments of the list at words[i] == "<"; return the count and the next index."""
+    count, depth = 1, 0
+    while i < len(words):
+        if words[i] in ("<", "(", "["):
+            depth += 1
+        elif words[i] in (">", ")", "]"):
+            depth -= 1
+            if depth == 0:
+                return count, i + 1
+        elif words[i] == "," and depth == 1:
+            count += 1
+        i += 1
+    return count, i
+
+
+def _cs_class_header(words):
+    """Read what stands between a class's name and its body: (its number of type parameters, its first base
+    as (name, number of type arguments), or None). An interface looks like a base class here; no class has
+    its name, so it is never found."""
+    i = arity = 0
+    if words and words[0] == "<":
+        arity, i = _cs_type_arguments(words, 0)
+    if i < len(words) and words[i] == "(":   # a primary constructor
+        _, i = _cs_type_arguments(words, i)
+    if i >= len(words) or words[i] != ":":
+        return arity, None
+    base = None
+    for i in range(i + 1, len(words)):
+        if CS_IDENT.fullmatch(words[i]) and words[i] != "where":
+            base = words[i].lstrip("@")
+        elif words[i] not in (".", ":"):     # A.B.Name and global::A.Name
+            break
+    if base is None:
+        return arity, None
+    return arity, (base, _cs_type_arguments(words, i)[0] if words[i] == "<" else 0)
+
+
+def _aspnet_actions(pending, name, cite, override):
+    """What a method's attributes declare: {"routes": [(METHOD, path or None when it has none)]}, or None
+    when no attribute is about routes."""
+    method_routes = []
+    route_seen = declares = False
+    for attr_name, args in pending:
+        if attr_name == "Route":
+            route_seen = declares = True
+            literal = _aspnet_template(args)
+            if literal is not None and literal is not ASPNET_NO_PATH:
+                method_routes.append(literal)
+        elif attr_name in ASPNET_METHODS or attr_name == "NonAction":
+            declares = True
+    if not declares:
+        return None
+    routes = {}      # a dict, so a method that repeats an attribute lists its routes once
+    for attr_name, args in pending:
+        method = ASPNET_METHODS.get(attr_name)
+        if method is None:
+            continue
+        template = _aspnet_template(args)
+        if template is None:
+            continue
+        if template is not ASPNET_NO_PATH:
+            routes[method, template] = True
+        elif not route_seen:
+            routes[method, None] = True
+        elif (method, ASPNET_NO_PATH) not in routes:
+            routes[method, ASPNET_NO_PATH] = True
+            routes.update(((method, literal), True) for literal in method_routes)
+    action = name[:-5] if name.endswith("Async") and len(name) > 5 else name
+    return {"name": name, "action": action.lower(), "cite": cite, "override": override,
+            "routes": [r for r in routes if r[1] is not ASPNET_NO_PATH]}
+
+
+def _aspnet_classes(text, rel):
+    """The classes of one C# file, with the routes that their attributes and their methods' declare.
+    "routes" is None when a class declares none, and lacks those that are computed."""
     raw = [(m.group(), m.start()) for m in CS_TOKEN.finditer(text)
            if not m.group().startswith(("//", "/*"))]
     words = [w for w, _ in raw]
     line_of = _line_of(text)
-    rows = []
+    classes = []
     stack = []       # class contexts (dict), namespace blocks (None) and method bodies ("body")
+    spaces = [""]    # the namespace of each open block that isn't a class or a body
     pending = []
-    header = None
+    modifiers = set()
     in_member = False
     i = 0
     while i < len(raw):
@@ -1129,12 +1208,7 @@ def _collect_aspnet(text, rel):
             elif word == "}":
                 stack.pop()
                 pending.clear()
-            i += 1
-            continue
-        if header is not None:
-            if word == "{":
-                stack.append(header)
-                header = None
+                modifiers.clear()
             i += 1
             continue
         if in_member:
@@ -1149,33 +1223,60 @@ def _collect_aspnet(text, rel):
             attrs, i = _cs_attributes(words, i)
             pending.extend(attrs)
             continue
-        if (
+        if word in ("abstract", "partial", "override"):
+            modifiers.add(word)
+        elif word == "namespace" and top is None:
+            end = i + 1
+            while end < len(words) and words[end] not in ("{", ";"):
+                end += 1
+            space = ".".join(filter(None, (spaces[-1], "".join(words[i + 1:end]))))
+            if len(space) > 1000:    # no real namespace: keep a file of nested ones from piling up
+                space = spaces[-1]
+            if end < len(words) and words[end] == "{":
+                stack.append(None)
+                spaces.append(space)
+            else:
+                spaces[-1] = space
+            pending.clear()
+            modifiers.clear()
+            i = end + 1
+            continue
+        elif (
             word == "class"
             and isinstance(top, (dict, type(None)))
             and i + 1 < len(words)
             and CS_IDENT.fullmatch(words[i + 1])
             and words[i + 1] not in {"where", "new", "class", "struct"}
         ):
-            name = words[i + 1]
-            controller = name[:-10] if name.lower().endswith("controller") else name
-            prefixes = []
-            route_seen = False
+            name = words[i + 1].lstrip("@")
+            end = i + 2
+            while end < len(words) and words[end] not in ("{", ";"):
+                end += 1
+            arity, base = _cs_class_header(words[i + 2:end])
+            routes = None
             for attr_name, args in pending:
-                if attr_name == "Route":
-                    route_seen = True
-                    literal = _aspnet_template(args)
+                # another attribute named ...Route is the project's own, and may add to the path it is given
+                if attr_name.endswith("Route"):
+                    routes = routes or []
+                    literal = _aspnet_template(args) if attr_name == "Route" else None
                     if literal is not None and literal is not ASPNET_NO_PATH:
-                        prefixes.append(literal)
-            header = {"name": controller.lower(), "prefixes": prefixes if route_seen else [None]}
-            pending = []
-            i += 2
+                        routes.append(literal)
+            found = {"name": name, "arity": arity, "base": base, "space": spaces[-1], "file": rel,
+                     "abstract": "abstract" in modifiers or arity > 0, "partial": "partial" in modifiers,
+                     "routes": routes, "actions": []}
+            classes.append(found)
+            if end < len(words) and words[end] == "{":   # class Name; has no body
+                stack.append(found)
+            pending.clear()
+            modifiers.clear()
+            i = end + 1
             continue
-        if word == "(" and isinstance(top, dict):
+        elif word == "(" and isinstance(top, dict):
             back = i - 1
             generics = 0
             while back >= 0:
                 token = words[back]
-                if token in (";", "{", "}"):
+                if token in (";", "{", "}", "("):
                     back = -1
                     break
                 if token == ">":
@@ -1188,51 +1289,159 @@ def _collect_aspnet(text, rel):
                 elif not generics and CS_IDENT.fullmatch(token):
                     break
                 back -= 1
-            if back < 0:
-                i += 1
-                continue
-            member = words[back].lstrip("@")
-            line = line_of(raw[back][1])
-            action = member[:-5] if member.endswith("Async") and len(member) > 5 else member
-            action = action.lower()
-            method_routes = []
-            method_route_seen = False
-            for attr_name, args in pending:
-                if attr_name == "Route":
-                    method_route_seen = True
-                    literal = _aspnet_template(args)
-                    if literal is not None and literal is not ASPNET_NO_PATH:
-                        method_routes.append(literal)
-            for attr_name, args in pending:
-                method = ASPNET_METHODS.get(attr_name)
-                if method is None:
-                    continue
-                template = _aspnet_template(args)
-                if template is None:
-                    continue
-                if template is ASPNET_NO_PATH:
-                    templates = method_routes if method_route_seen else [None]
-                else:
-                    templates = [template]
-                for method_template in templates:
-                    for class_template in top["prefixes"]:
-                        if class_template is None and method_template is None:
-                            continue
-                        rows.append((method, _aspnet_join(class_template or "", method_template or "",
-                                                           top["name"], action), f"{rel}:{line}"))
-            pending = []
-            in_member = True
-            i += 1
-            continue
-        if word == "{":
+            if back >= 0:
+                declared = _aspnet_actions(pending, words[back].lstrip("@"), f"{rel}:{line_of(raw[back][1])}",
+                                           "override" in modifiers)
+                if declared:
+                    top["actions"].append(declared)
+                pending.clear()
+                modifiers.clear()
+                in_member = True
+        elif word == "{":
             stack.append("body" if isinstance(top, dict) else None)
+            if top is None:
+                spaces.append(spaces[-1])
             pending.clear()
+            modifiers.clear()
         elif word == "}":
-            if stack:
-                stack.pop()
+            if stack and stack.pop() is None:
+                spaces.pop()
             pending.clear()
+            modifiers.clear()
+        elif word == ";":
+            pending.clear()
+            modifiers.clear()
         i += 1
+    return classes
+
+
+def _aspnet_rows(classes, listed=lambda found: True):
+    """The routes of the listed classes. A class without a [Route] takes that of the nearest base class that
+    has one, and a class serves the actions it inherits under its own name. An abstract or generic class
+    serves none itself."""
+    whole = {}       # the parts of a partial class make one class
+    for number, found in enumerate(classes):
+        key = (found["space"], found["name"], found["arity"], None if found["partial"] else number)
+        if key not in whole:
+            whole[key] = dict(found, actions=list(found["actions"]), listed=listed(found))
+            continue
+        one = whole[key]
+        one["actions"] += found["actions"]
+        one["base"] = one["base"] or found["base"]
+        one["abstract"] |= found["abstract"]
+        one["listed"] |= listed(found)
+        if found["routes"] is not None:
+            one["routes"] = (one["routes"] or []) + found["routes"]
+    named = {}
+    for one in whole.values():
+        named.setdefault((one["name"], one["arity"]), []).append(one)
+
+    nearest = {}
+
+    def base_of(one):
+        """The base class: of those with its name, one in an enclosing namespace, then the closest by folder.
+        False when several are as close and differ in their routes."""
+        folder = one["file"].split("/")[:-1]
+        key = (one["base"], one["space"], tuple(folder))
+        if key not in nearest:
+            best, rank = [], None
+            for other in named.get(one["base"], ()):
+                inside = (one["space"] + ".").startswith(other["space"] + ".") or not other["space"]
+                shared = 0
+                for a, b in zip(folder, other["file"].split("/")[:-1]):
+                    if a != b:
+                        break
+                    shared += 1
+                this = (len(other["space"]) + 1 if inside else 0, shared)
+                if rank is None or this > rank:
+                    best, rank = [other], this
+                elif this == rank:
+                    best.append(other)
+            same = all((b["routes"], b["base"]) == (best[0]["routes"], best[0]["base"]) for b in best)
+            nearest[key] = (best[0] if same else False) if best else None
+        return nearest[key]
+
+    rows = []
+    steps = 0        # no input makes this run long: a real project stays far below both limits
+    for one in whole.values():
+        if one["abstract"] or not one["listed"]:
+            continue
+        chain = [one]
+        while chain[-1] and chain[-1]["base"] and len(chain) < 16:
+            chain.append(base_of(chain[-1]))
+        # when the class it derives from isn't certain, neither is its path
+        prefixes = [] if chain[-1] is False or len(chain) == 16 else [None]
+        chain = [c for c in chain if c]
+        for c in chain:
+            if c["routes"] is not None:
+                prefixes = c["routes"]
+                break
+        name = one["name"]
+        controller = (name[:-10] if name.lower().endswith("controller") else name).lower()
+        overridden = set()
+        for c in chain:
+            for declared in c["actions"]:
+                steps += 1
+                if declared["name"] in overridden:
+                    continue
+                for method, template in declared["routes"]:
+                    absolute = template is not None and template.startswith(("/", "~/"))
+                    for prefix in [None] if absolute else prefixes:
+                        steps += 1
+                        if steps > ASPNET_STEPS:
+                            return rows
+                        if prefix is None and template is None:
+                            continue
+                        rows.append((method, _aspnet_join(prefix or "", template or "", controller,
+                                                           declared["action"]), declared["cite"]))
+            overridden.update(d["name"] for d in c["actions"] if d["override"])
     return rows
+
+
+def _collect_aspnet(text, rel):
+    """Read attribute routes from the ASP.NET Core controllers of one C# file."""
+    return _aspnet_rows(_aspnet_classes(text, rel))
+
+
+def _aspnet_app(checkout, base):
+    """The routes of the ASP.NET Core controllers under base. A base class, or a part of a partial class, is
+    looked up in the whole checkout, as projects often keep them in a shared folder."""
+    classes = []
+    listed = set()
+    elsewhere = {}   # class name -> files not read yet that declare it
+
+    def scan(root, every):
+        for f in sorted(walk(root, (".cs",))):
+            rel = os.path.relpath(f, checkout).replace(os.sep, "/")
+            if rel in listed:
+                continue
+            with open(f, encoding="utf-8", errors="replace") as stream:
+                text = stream.read()
+            if every:
+                listed.add(rel)
+                if "Route" in text or "Http" in text or "Controller" in text:
+                    classes.extend(_aspnet_classes(text, rel))
+                    continue
+            for name in set(CS_CLASS.findall(text)):
+                elsewhere.setdefault(name, []).append((f, rel))
+
+    scan(base, True)
+    if os.path.realpath(base) != os.path.realpath(checkout) and classes:
+        scan(checkout, False)
+    known = {c["name"] for c in classes}
+    read = set()
+    for found in classes:    # grows while it is read
+        wanted = [found["base"][0]] if found["base"] and found["base"][0] not in known else []
+        if found["partial"] and found["file"] in listed:
+            wanted.append(found["name"])
+        for name in wanted:
+            for f, rel in elsewhere.pop(name, ()):
+                if rel not in read:
+                    read.add(rel)
+                    with open(f, encoding="utf-8", errors="replace") as stream:
+                        classes.extend(_aspnet_classes(stream.read(), rel))
+            known.add(name)
+    return _aspnet_rows(classes, lambda found: found["file"] in listed)
 
 
 # NestJS declares routes with decorators on a @Controller class. Strings and comments are one token
@@ -1944,9 +2153,7 @@ def collect(checkout, folder="."):
     for f in sorted(walk(base, (".java", ".kt"))):
         with open(f, encoding="utf-8", errors="replace") as stream:
             rows.extend(_collect_spring(stream.read(), os.path.relpath(f, checkout).replace(os.sep, "/")))
-    for f in sorted(walk(base, (".cs",))):
-        with open(f, encoding="utf-8", errors="replace") as stream:
-            rows.extend(_collect_aspnet(stream.read(), os.path.relpath(f, checkout).replace(os.sep, "/")))
+    rows.extend(_aspnet_app(checkout, base))
     ts_texts = {}
     for f in sorted(walk(base, (".ts",))):
         with open(f, encoding="utf-8", errors="replace") as stream:
@@ -1963,7 +2170,7 @@ def collect(checkout, folder="."):
             go_func_rows.setdefault(fname, []).extend(rlist)
         go_mounts.extend(mounts)
     rows.extend(_resolve_go_mounts(go_func_rows, go_mounts))
-    return sorted(set(rows), key=lambda r: (r[1], r[0]))
+    return sorted(set(rows), key=lambda r: (r[1], r[0], r[2]))
 
 
 def main():

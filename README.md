@@ -355,12 +355,19 @@ paths, keeps variables such as `{id}` and cites the method name. It skips comput
 `[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpPatch]` and `[HttpDelete]` paths. The path is the
 first unnamed argument or `Template = ...`, so named arguments such as `Name` and `Order` are
 ignored, and a method `[Route]` supplies the path when its `[Http...]` attribute has none. A
-computed method `[Route]` skips the method. An empty template is the root path `/`.
+computed method `[Route]` skips the method. An empty method path is the class path, or `/` when the
+class has none.
 `[controller]` and `[action]` are filled in lower case, with an `Async` ending dropped from the
 action name, method paths starting with `/` or `~/` replace the class path, `{id:int}` and `{id?}`
 are written as `{id}`, and `{*rest}` or `{**rest}` are written as `{rest:path}`. It cites the
 method's line, skips computed paths and methods with no path on themselves or their class, and does
 not read minimal APIs or prefixes added when the server starts.
+
+A controller without a `[Route]` takes the one of its nearest base class, which can be in another file or
+outside the folder you read, and it also lists the methods it inherits, under its own name. A partial
+class is read as one, whichever file holds its `[Route]`. An abstract or generic class lists nothing
+itself. When the class path is computed, or comes from a project's own attribute such as `[ApiRoute]`,
+only method paths starting with `/` or `~/` are listed.
 
 `routes.py` reads NestJS controllers in `.ts` files. It combines the `@Controller` path, given as a
 string, a list of strings or `{ path }`, with the path of each method's `@Get`, `@Post`, `@Put`,

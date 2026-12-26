@@ -385,6 +385,114 @@ public class UsersController : Controller
             ["GET", "/api/users/single", "src/UsersController.cs:14"],
         ])
 
+    def aspnet(self, folder=".", **files):
+        """The routes read from C# files given as name=text, where __ in a name stands for /."""
+        for name, text in files.items():
+            self.repo.write(name.replace("__", "/") + ".cs", text)
+        if files:
+            self.repo.commit()
+        out = os.path.join(self.t, "aspnet.json")
+        r = tool("routes.py", self.repo.root, folder, "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [" ".join(row) for row in json.loads(Path(out).read_text(encoding="utf-8"))]
+
+    def test_routes_aspnet_route_inherited_from_a_base_controller(self):
+        base = '''namespace Shop.Web;
+[ApiController]
+[Route("api/[controller]")]
+public abstract class BaseApiController : ControllerBase
+{
+    [HttpGet("version")]
+    public IActionResult Version() => Ok();
+
+    [HttpGet("status")]
+    public virtual IActionResult Status() => Ok();
+}
+'''
+        middle = "namespace Shop.Web;\npublic abstract class SignedInBase(ILogger log) : BaseApiController;\n"
+        users = '''namespace Shop.Web.Users;
+public class UsersController : SignedInBase
+{
+    [HttpGet]
+    public IActionResult List() => Ok();
+
+    [HttpGet("state")]
+    public override IActionResult Status() => Ok();
+}
+
+[Route("ops")]
+public class HealthController : BaseApiController
+{
+    [HttpPost("ping")]
+    public IActionResult Ping() => Ok();
+}
+'''
+        expected = [
+            "GET /api/users app/Users.cs:5",
+            "GET /api/users/state app/Users.cs:8",
+            "GET /api/users/version shared/Base.cs:7",
+            "POST /ops/ping app/Users.cs:15",
+            "GET /ops/status shared/Base.cs:10",
+            "GET /ops/version shared/Base.cs:7",
+        ]
+        self.assertEqual(self.aspnet(shared__Base=base, shared__SignedIn=middle, app__Users=users), expected)
+        # the base classes are found outside the folder that is read, and list nothing themselves
+        self.assertEqual(self.aspnet("app"), expected)
+        self.assertEqual(self.aspnet("shared"), [])
+
+    def test_routes_aspnet_base_class_is_the_one_in_scope(self):
+        def base(route, space):
+            return f'namespace {space};\n[Route("{route}/[controller]")]\npublic abstract class Base : Controller {{ }}\n'
+        user = 'namespace {};\npublic class {}Controller : Base {{ [HttpGet("x")] public int Get() => 1; }}\n'
+        self.assertEqual(self.aspnet(
+            a__Base=base("a", "One"), b__Base=base("b", "Two"), c__Base=base("c", "Three"),
+            a__A=user.format("Two.Web", "Named"),      # an enclosing namespace comes before a closer folder
+            b__B=user.format("Other", "Near"),         # else the closest folder
+            d__D=user.format("Other", "Unsure")), [    # and none when two are as close
+            "GET /b/named/x a/A.cs:2",
+            "GET /b/near/x b/B.cs:2",
+        ])
+
+    def test_routes_aspnet_generic_base_and_its_plain_namesake(self):
+        self.assertEqual(self.aspnet(Crud='''[Route("api/[controller]")]
+public class Crud : Controller { }
+public class Crud<TItem, TKey> : Crud where TItem : class
+{
+    [HttpDelete("{id:int}")]
+    public Task<(bool, string)> Remove(TKey id) => null;
+}
+public class OrdersController : global::Shop.Crud<Dictionary<string, (int, int)>, int> { }
+'''), ["DELETE /api/orders/{id} Crud.cs:6"])
+
+    def test_routes_aspnet_partial_class_is_read_as_one(self):
+        self.assertEqual(self.aspnet(
+            Stores='[Route("stores")]\npublic partial class StoresController : Controller { }\n',
+            Stores_Users='public partial class StoresController\n{\n[HttpGet("users")]\npublic int U() => 1;\n}\n',
+            Stores_Other='namespace Other { public partial class StoresController { [HttpGet("o")] int O() => 1; } }\n',
+        ), ["GET /o Stores_Other.cs:1", "GET /stores/users Stores_Users.cs:4"])
+
+    def test_routes_aspnet_unknown_class_path_lists_only_absolute_paths(self):
+        body = '{ [HttpGet("list")] public int List() => 1;\n[HttpGet("~/health")] public int Health() => 1; }\n'
+        self.assertEqual(self.aspnet(
+            Base="[Route(Paths.Api)]\npublic abstract class Base : Controller { }\n",
+            Computed="public class ItemsController : Base " + body,
+            Own='[AdminRoute("own")]\npublic class OwnController : Controller ' + body), [
+            "GET /health Computed.cs:2",
+            "GET /health Own.cs:3",
+        ])
+
+    def test_routes_aspnet_class_without_a_body_leaves_the_next_one_alone(self):
+        self.assertEqual(self.aspnet(Items='''public class Marker;
+public class Tag(string name) : Attribute;
+
+[Route("items")]
+public class ItemsController : Controller
+{
+    [HttpGet("all")]
+    public IActionResult All() => Ok();
+}
+'''), ["GET /items/all Items.cs:8"])
+
     def test_routes_aspnet_async_action_names_and_generic_constraints(self):
         self.repo.write("src/ItemsController.cs", '''public interface IStore<T> where T : class
 {
@@ -1993,6 +2101,16 @@ class HostileInput(unittest.TestCase):
                 '[Route("api")]\nclass C {\n' + 'Task<(int, int)> Get();\n' * n + "}\n", "C.cs"), []),
             "unclosed generics": (lambda: routes._collect_aspnet(
                 '[Route("api")]\nclass C {\n' + 'Task<(' * n, "C.cs"), []),
+            "closing brackets only": (lambda: routes._collect_aspnet(
+                '[Route("api")]\nclass C {\n' + '>(' * n, "C.cs"), []),
+            "long line of base classes": (lambda: routes._collect_aspnet(
+                "".join(f"class C{i} : C{i + 1} {{ }}\n" for i in range(n)), "C.cs"), []),
+            "many classes with one name": (lambda: routes._collect_aspnet(
+                "class A : B { }\nclass B { }\n" * n, "C.cs"), []),
+            "nested namespaces": (lambda: routes._collect_aspnet("namespace A {" * n, "C.cs"), []),
+            "every method in every class": (lambda: len(routes._collect_aspnet(
+                "abstract class B {" + '[HttpGet("a")] int G() => 1;\n' * 5000 + "}"
+                + "class D : B { }\n" * 5000, "C.cs")) <= routes.ASPNET_STEPS, True),
         }
         for name, (scan, expected) in cases.items():
             with self.subTest(case=name):
