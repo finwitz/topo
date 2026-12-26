@@ -269,7 +269,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # the change is read from the history
-      - uses: finwitz/topo@v0.8.0
+      - uses: finwitz/topo@v0.8.1
         with:
           map: .topo
 ```
@@ -351,7 +351,7 @@ summary. Anywhere else, `changes.py --comment FILE` writes the comment as Markdo
 `routes.py` reads Spring controllers in Java and Kotlin. It combines literal class and method
 paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
 
-`routes.py` also reads ASP.NET Core controllers in C#: literal class `[Route]` paths and method
+`routes.py` also reads ASP.NET Core controllers in C#: class `[Route]` paths and method
 `[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpPatch]` and `[HttpDelete]` paths. The path is the
 first unnamed argument or `Template = ...`, so named arguments such as `Name` and `Order` are
 ignored, and a method `[Route]` supplies the path when its `[Http...]` attribute has none. A
@@ -360,8 +360,8 @@ class has none.
 `[controller]` and `[action]` are filled in lower case, with an `Async` ending dropped from the
 action name, method paths starting with `/` or `~/` replace the class path, `{id:int}` and `{id?}`
 are written as `{id}`, and `{*rest}` or `{**rest}` are written as `{rest:path}`. It cites the
-method's line, skips computed paths and methods with no path on themselves or their class, and does
-not read minimal APIs or prefixes added when the server starts.
+method's line, skips computed paths (string constants, below, are read) and methods with no path on
+themselves or their class, and does not read minimal APIs or prefixes added when the server starts.
 
 A controller without a `[Route]` takes the one of its nearest base class, which can be in another file or
 outside the folder you read, and it also lists the methods it inherits, under its own name. A partial
