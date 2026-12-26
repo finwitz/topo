@@ -31,19 +31,25 @@ shallow, with literal only:, except:, param: and path:. The config/routes/ files
 a concern's routes are listed for each resource that uses it, at the concern's own line. An optional part,
 as in /top(/:length), gives a path without it and one with it. devise_for, mount, loops, computed paths, a
 concern that is a gem's object and an engine's own routes are left out.
-ASP.NET Core in C# uses literal class [Route("...")] paths and method [HttpGet], [HttpPost], [HttpPut],
-[HttpPatch] and [HttpDelete] paths. The path is the first unnamed argument or Template = ..., and Name
+ASP.NET Core in C# uses class [Route("...")] paths and method [HttpGet], [HttpPost], [HttpPut],
+[HttpPatch], [HttpDelete] and [AcceptVerbs] paths. The path is the first unnamed argument or Template = ..., and Name
 and Order are ignored; a method [Route] supplies the path when the [Http...] attribute has none, and a
 computed method [Route] skips the method.
 A class with no [Route] takes that of the nearest base class that has one, found in any file, the parts of
 a partial class are read as one, and a class also serves the actions it inherits. An abstract or generic
-class serves none itself. A path can use string constants (const string), nameof(...), + and $"...", with
-each constant looked up by its class in any file. Where the class path is computed another way, or set by
+class serves none itself. A path can use string constants (const or static readonly), nameof(...), + and $"...",
+with each constant looked up by its class in any file. Where the class path is computed another way, or set by
 a project's own ...Route attribute, only method paths starting with / or ~/ are listed.
 [controller] and [action] are filled in lower case, with an Async suffix dropped from the action name,
 {id:int} and {id?} are written as {id} and {*rest} as {rest:path}; method paths starting with / or ~/
-replace the class path, computed paths are skipped, a method with no path on itself or its class is
-skipped, and minimal APIs are not read.
+replace the class path, computed paths are skipped, and a method with no path on itself or its class is
+skipped. Conventional routes are not read.
+Its minimal APIs are read from MapGet, MapPost, MapPut, MapPatch, MapDelete and MapMethods, with the paths
+of the MapGroup they are on. The group is followed through variables and into the methods it is passed to,
+in any file: extension methods, modules called through an interface and Carter modules. A method that nothing
+calls is read as if it were called with the app, unless it implements an interface, as a package may then
+call it with a prefix. A route is left out when its path, or its group's, isn't
+certain; Map, MapFallback and what libraries map are left out too.
 Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
 result: a route registered dynamically will not appear.
 
@@ -945,6 +951,7 @@ def _collect_spring(text, rel):
 # An unclosed one runs to the end of the file, so no input makes the scan quadratic.
 CS_TOKEN = re.compile(
     r'//[^\n]*|/\*.*?(?:\*/|\Z)'
+    r'|\${0,9}"{3,9}.*?(?:"{3,9}|\Z)'
     r'|@\$?"(?:""|[^"])*"?|\$@"(?:""|[^"])*"?'
     r'|\$?"(?:\\.|[^"\\\n])*"?'
     r"|'(?:\\.|[^'\\\n])*'?"
@@ -959,6 +966,16 @@ ASPNET_CATCH_ALL = re.compile(r"\{\*{1,2}([A-Za-z_]\w*)\}")
 ASPNET_PARAM = re.compile(r"\{([A-Za-z_]\w*)(?::[^{}]*)?\??\}")
 ASPNET_NO_PATH = object()
 ASPNET_STEPS = 500_000
+# minimal APIs: the calls that map a route, the types that routes are mapped on and the calls that open a type
+MINIMAL_METHODS = {"MapGet": "GET", "MapPost": "POST", "MapPut": "PUT", "MapPatch": "PATCH", "MapDelete": "DELETE"}
+MINIMAL_TYPES = {"IEndpointRouteBuilder", "RouteGroupBuilder", "WebApplication", "IApplicationBuilder",
+                 "ApplicationBuilder", "IVersionedEndpointRouteBuilder"}
+MINIMAL_FILE = re.compile(r"\b(?:" + "|".join(sorted(MINIMAL_TYPES)) + r"|MapMethods|" + "|".join(MINIMAL_METHODS) + r")\b")
+MINIMAL_TESTS = re.compile(r"(?:^|[/.])tests?/", re.I)
+CS_NOT_NAMES = {"if", "while", "for", "foreach", "switch", "using", "lock", "catch", "when", "fixed", "return", "base",
+                "this", "nameof", "typeof", "sizeof", "default", "checked", "unchecked", "new", "await", "and", "or",
+                "not", "is", "as", "in", "throw", "yield", "else", "do", "case", "class", "struct", "record"}
+CS_CLOSES = {")": "(", "]": "[", "}": "{"}
 
 
 def _cs_attributes(words, i):
@@ -1118,7 +1135,7 @@ def _aspnet_arguments(tokens):
     return parts
 
 
-def _aspnet_template(args):
+def _aspnet_template(args, named="template"):
     """The route template of an ASP.NET attribute (see _cs_string), ASPNET_NO_PATH when no path is given, or
     None when it is computed. An empty string is the root path, not a missing path.
 
@@ -1132,7 +1149,7 @@ def _aspnet_template(args):
         if not part:
             continue
         if len(part) >= 2 and re.fullmatch(r"[A-Za-z_]\w*", part[0]) and part[1] == "=":
-            if part[0].lower() == "template":
+            if part[0].lower() == named:
                 literal = _cs_string(part[2:])
                 if literal is None:
                     return None
@@ -1141,6 +1158,20 @@ def _aspnet_template(args):
             continue
         return _cs_string(part)
     return template
+
+
+def _aspnet_verbs(name, args):
+    """The methods and the path (see _aspnet_template) of an attribute such as [HttpGet("/a")] or
+    [AcceptVerbs("GET", "POST", Route = "/a")]; no methods for any other attribute."""
+    if name in ASPNET_METHODS:
+        return [ASPNET_METHODS[name]], _aspnet_template(args)
+    if name != "AcceptVerbs":
+        return [], None
+    parts = [part for part in _aspnet_arguments(args or []) if part]
+    route = [token for part in parts if part[1:2] == ["="] for token in [*part, ","]]
+    verbs = [_cs_string(part) for part in parts if part[1:2] != ["="]]
+    return ([verb.upper() for verb in verbs if isinstance(verb, str) and verb.isalpha()],
+            _aspnet_template(route or None, "route"))
 
 
 def _aspnet_path(template, controller, action):
@@ -1216,25 +1247,23 @@ def _aspnet_actions(pending, name, cite, override):
             literal = _aspnet_template(args)
             if literal is not None and literal is not ASPNET_NO_PATH:
                 method_routes.append(literal)
-        elif attr_name in ASPNET_METHODS or attr_name == "NonAction":
+        elif attr_name in ASPNET_METHODS or attr_name in ("AcceptVerbs", "NonAction"):
             declares = True
     if not declares:
         return None
     routes = {}      # a dict, so a method that repeats an attribute lists its routes once
     for attr_name, args in pending:
-        method = ASPNET_METHODS.get(attr_name)
-        if method is None:
-            continue
-        template = _aspnet_template(args)
+        methods, template = _aspnet_verbs(attr_name, args)
         if template is None:
             continue
-        if template is not ASPNET_NO_PATH:
-            routes[method, template] = True
-        elif not route_seen:
-            routes[method, None] = True
-        elif (method, ASPNET_NO_PATH) not in routes:
-            routes[method, ASPNET_NO_PATH] = True
-            routes.update(((method, literal), True) for literal in method_routes)
+        for method in methods:
+            if template is not ASPNET_NO_PATH:
+                routes[method, template] = True
+            elif not route_seen:
+                routes[method, None] = True
+            elif (method, ASPNET_NO_PATH) not in routes:
+                routes[method, ASPNET_NO_PATH] = True
+                routes.update(((method, literal), True) for literal in method_routes)
     action = name[:-5] if name.endswith("Async") and len(name) > 5 else name
     return {"name": name, "action": action.lower(), "cite": cite, "override": override,
             "routes": [r for r in routes if r[1] is not ASPNET_NO_PATH]}
@@ -1250,7 +1279,7 @@ def _aspnet_classes(text, rel):
     classes = []
     stack = []       # class contexts (dict), namespace blocks (None) and method bodies ("body")
     spaces = [""]    # the namespace of each open block that isn't a class or a body
-    uses = set()     # the namespaces the file imports
+    uses = set()     # the namespaces the file imports, and as a tuple of names each class it imports
     pending = []
     modifiers = set()
     in_member = False
@@ -1279,7 +1308,7 @@ def _aspnet_classes(text, rel):
             attrs, i = _cs_attributes(words, i)
             pending.extend(attrs)
             continue
-        if word in ("abstract", "partial", "override"):
+        if word in ("abstract", "partial", "override", "static", "readonly"):
             modifiers.add(word)
         elif word == "namespace" and top is None:
             end = i + 1
@@ -1301,7 +1330,10 @@ def _aspnet_classes(text, rel):
             end = i + 1
             while end < len(words) and (words[end] == "." or CS_IDENT.fullmatch(words[end])):
                 end += 1
-            uses.add("".join(words[i + 1:end]))
+            if words[i + 1:i + 2] == ["static"]:
+                uses.add(tuple(w.lstrip("@") for w in words[i + 2:end] if w != "."))
+            else:
+                uses.add("".join(words[i + 1:end]))
             i = end
             continue
         elif word == "const" and isinstance(top, dict) and words[i + 1:i + 2] in (["string"], ["String"]):
@@ -1309,6 +1341,19 @@ def _aspnet_classes(text, rel):
             while end < len(words) and words[end] != ";":
                 end += 1
             top["constants"].update(_cs_constants(words[i + 2:end]))
+            i = end
+            continue
+        elif word in ("string", "String") and isinstance(top, dict) and "static" in modifiers and (
+                "readonly" in modifiers or words[i + 2:i + 4] == ["=", ">"]
+                or words[i + 2:i + 7] == ["{", "get", ";", "}", "="]):   # as constant as a const is
+            start = i + 1 if "readonly" in modifiers else i + 4 if words[i + 2] == "=" else i + 7
+            end = start
+            while end < len(words) and words[end] != ";":
+                end += 1
+            if start == i + 1:
+                top["constants"].update(_cs_constants(words[start:end]))
+            else:
+                top["constants"][words[i + 1].lstrip("@")] = _cs_string(words[start:end])
             i = end
             continue
         elif (
@@ -1338,6 +1383,7 @@ def _aspnet_classes(text, rel):
             classes.append(found)
             if end < len(words) and words[end] == "{":   # class Name; has no body
                 stack.append(found)
+                found["open"] = end
             pending.clear()
             modifiers.clear()
             i = end + 1
@@ -1383,6 +1429,11 @@ def _aspnet_classes(text, rel):
             pending.clear()
             modifiers.clear()
         i += 1
+    if MINIMAL_FILE.search(text) and not MINIMAL_TESTS.search(rel):
+        # the statements of a Program.cs belong to no class, so they get one without a name
+        classes.append({"name": "", "arity": 0, "base": None, "space": "", "file": rel, "abstract": True,
+                        "partial": False, "routes": None, "actions": [], "constants": {}, "uses": uses, "path": ("",)})
+        _minimal_functions(raw, words, classes, rel, line_of)
     return classes
 
 
@@ -1392,14 +1443,20 @@ class _AspNet:
     def __init__(self, classes, listed):
         self.steps = 0   # no input makes a scan run long: a real project stays far below ASPNET_STEPS
         self.found = {}
+        self.functions = []   # see _Minimal
         whole = {}       # the parts of a partial class make one class
         for number, found in enumerate(classes):
             key = (found["space"], found["path"], found["arity"], None if found["partial"] else number)
-            if key not in whole:
+            new = key not in whole
+            if new:
                 whole[key] = dict(found, actions=list(found["actions"]), constants=dict(found["constants"]),
                                   uses=[found["uses"]], listed=listed(found))
-                continue
             one = whole[key]
+            for function in found.get("functions", ()):
+                function.update(owner=one, listed=listed(found))
+                self.functions.append(function)
+            if new:
+                continue
             one["actions"] += found["actions"]
             one["constants"].update(found["constants"])
             if one["uses"][-1] is not found["uses"]:   # the classes of a file share one set
@@ -1407,6 +1464,7 @@ class _AspNet:
             one["base"] = one["base"] or found["base"]
             one["abstract"] |= found["abstract"]
             one["listed"] |= listed(found)
+            one["base_path"] = one.get("base_path") or found.get("base_path")
             if found["routes"] is not None:
                 one["routes"] = (one["routes"] or []) + found["routes"]
         self.classes = list(whole.values())
@@ -1485,6 +1543,13 @@ class _AspNet:
                         owners = [c for c in self.holding.get((one["path"][n - 1], name), ())
                                   if self.within(c, one["path"][:n]) and c["space"] == one["space"]]
                         owners = self.nearest(one, owners)
+                if not owners:
+                    for names in (names for uses in one["uses"] for names in uses):
+                        self.steps += 1
+                        if self.steps > ASPNET_STEPS:
+                            break
+                        if isinstance(names, tuple) and names:    # using static
+                            owners += [c for c in self.holding.get((names[-1], name), ()) if self.within(c, names)]
             values = {self.text(c, c["constants"][name], depth + 1) for c in owners[:20]}
             self.found[key] = values.pop() if len(values) == 1 else None
         return self.found.get(key)
@@ -1547,21 +1612,607 @@ class _AspNet:
         return rows
 
 
+def _minimal_functions(raw, words, classes, rel, line_of):
+    """Add to each class of a file its "functions": what _Minimal needs of each method that may map routes.
+    The last class stands for the statements outside any class. A function holds its calls, and what its
+    variables are set to, as positions in the file's tokens; nothing is worked out here."""
+    n = len(words)
+    ahead = 5 * n + 1000     # how many tokens end_of may still look at, so that no file takes long
+    closes, opens, open_now = {}, {}, []
+    for i, word in enumerate(words):
+        if word in ("(", "[", "{"):
+            open_now.append(i)
+        elif word in CS_CLOSES:
+            if word == "}":     # an unclosed ( or [ ends with the block it is in
+                while open_now and words[open_now[-1]] != "{":
+                    open_now.pop()
+            if open_now and words[open_now[-1]] == CS_CLOSES[word]:
+                closes[open_now[-1]] = i
+                opens[i] = open_now.pop()
+    tokens = {"words": words, "closes": closes, "opens": opens, "calls": {}}
+
+    def end_of(i, stop, limit):
+        """Where the statement at i ends: the first of the stop words outside brackets, or None if it is far."""
+        nonlocal ahead
+        for _ in range(min(limit, ahead)):
+            ahead -= 1
+            if i >= n or words[i] in stop:
+                return i
+            i = closes.get(i, i) + 1
+        return None
+
+    def new(name, owner, **more):
+        found = {"name": name, "file": rel, "tokens": tokens, "calls": [], "sets": {}, "returns": [], "params": [],
+                 "mentions": set(), "static": False, "extension": False, "builds": False, "parent": None, "start": 0, **more}
+        owner.setdefault("functions", []).append(found)
+        return found
+
+    def declared(i, name_at, end):
+        """The function that the ( at i declares, with the first and last position of its body; or None."""
+        after = words[end + 1:end + 3]
+        first = name_at
+        while words[first - 1:first] == ["."] and first > 1 and name_at - first < 20:   # void IModule.Map(
+            first -= 2
+        before = words[first - 1] if first else ""
+        typed = before in (">", "]", "?") or CS_IDENT.fullmatch(before) and before not in CS_NOT_NAMES
+        if not after or not typed and before != ")":
+            return None
+        if after[0] == ";":
+            return (None, 0, 0) if typed and first == name_at else None   # an interface's method has no body
+        if after[0] != "{" and after != ["=", ">"] and after[0] != "where" and (
+                after[0] != ":" or after[1:] not in (["base"], ["this"])):
+            return None
+        body = end + 1
+        if after[0] in ("where", ":"):
+            body = end_of(body, ("{", "=", ";"), 200)
+        if body is None or body >= n or words[body] == ";":
+            return None, 0, 0
+        kind, owner = inside[-1][1:]
+        if kind == "none":
+            return None, 0, 0
+        if after[0] == ":" and words[end + 3:end + 4] == ["("] and kind == "class":
+            owner["base_path"] = (tokens, end + 4, closes.get(end + 3, n))
+        modifiers = []
+        for j in range(first - 1, max(first - 12, -1), -1):
+            if words[j] in (";", "{", "}", ")"):
+                break
+            modifiers.append(words[j])
+        types = [w for w in modifiers if CS_IDENT.fullmatch(w)]
+        found = new(words[name_at].lstrip("@"), owner if kind == "class" else owner["home"], static="static" in modifiers,
+                    builds=bool(types) and types[0] in MINIMAL_TYPES, start=i,
+                    parent=owner if kind == "function" else None)
+        found["home"] = owner if kind == "class" else owner["home"]
+        start = i + 1
+        while start < end and len(found["params"]) < 50:
+            stop = min(end_of(start, (",",), 60) or end, end)
+            part = words[start:min(stop, start + 60)]
+            while part[:1] == ["["] and "]" in part:
+                part = part[part.index("]") + 1:]
+            default = part.index("=") if "=" in part else None
+            head = part[:default]
+            names = [w for w in head if CS_IDENT.fullmatch(w)]
+            if len(names) > 1 and head[-2] in (names[-2], "?"):
+                kind_of = "path" if names[-2] in ("string", "String") else "app" if names[-2] in MINIMAL_TYPES else ""
+                found["params"].append((names[-1].lstrip("@"), kind_of,
+                                        None if default is None else (stop - len(part) + default + 1, stop)))
+                if names[0] == "this" and len(found["params"]) == 1:
+                    found["extension"] = True
+            start = stop + 1
+        if words[body] == "{":
+            return found, body + 1, closes.get(body, n)
+        stop = end_of(body + 2, (";", ")", "}", ","), 500) or body + 2
+        found["returns"].append((body + 2, stop))
+        return found, body + 2, stop
+
+    top = new("", classes[-1])
+    top["home"] = classes[-1]
+    bodies = {found["open"]: found for found in classes if "open" in found}
+    inside = [(n, "function", top)]    # what holds the token: (its end, "class", "function" or "none", which)
+    begins = {}                        # where a body starts -> (its end, "function", which)
+    waiting = [[]]                     # for each open bracket, the variables whose value is still being read
+    blocks = [n]                       # the end of each open {
+    other = False                      # between `struct` and its {
+    for i, word in enumerate(words):
+        while len(inside) > 1 and i >= inside[-1][0]:
+            inside.pop()
+        if i in begins:
+            inside.append(begins[i])
+        kind, owner = inside[-1][1:]
+        if word in ("(", "[", "{"):
+            waiting.append([])
+        elif word in CS_CLOSES or word in (";", ","):
+            for name, found, start, until in waiting[-1]:
+                if name is None:
+                    found["returns"].append((start, i))
+                else:
+                    found["sets"].setdefault(name, []).append((i, start, i, until, None))
+            waiting[-1].clear()
+            if word in CS_CLOSES and len(waiting) > 1:
+                waiting.pop()
+        if word in ("struct", "interface", "record", "enum"):
+            other = i + 1 < n and CS_IDENT.fullmatch(words[i + 1]) and words[i + 1] != "in"
+        elif word == ";":
+            other = False
+        elif word == "{" and (other or i in bodies):
+            inside.append((closes.get(i, n), "class", bodies[i]) if i in bodies else (closes.get(i, n), "none", None))
+            other = False
+        elif word == "return" and kind == "function":
+            waiting[-1].append((None, owner, i + 1, n))
+        elif word == "=" and kind == "function" and i and CS_IDENT.fullmatch(words[i - 1]):
+            before = words[i - 2] if i > 1 else ""
+            if words[i + 1:i + 2] == [">"]:     # app.UseEndpoints(endpoints => ...)
+                if words[i - 3:i - 1] == ["UseEndpoints", "("]:
+                    owner["sets"].setdefault(words[i - 1].lstrip("@"), []).append(
+                        (i, 0, 0, closes.get(i - 2, n), closes.get(i - 2)))
+            elif words[i + 1:i + 2] != ["="] and before != ".":
+                typed = before in (">", "]", "?") or CS_IDENT.fullmatch(before)
+                waiting[-1].append((words[i - 1].lstrip("@"), owner, i + 1, blocks[-1] if typed else n))
+        elif kind == "function" and words[i + 1:i + 2] in ([","], [")"]) and i and words[i - 1] in (".", "(", ","):
+            owner["mentions"].add(word)         # Configure(Users.Map)
+        if word == "{":
+            blocks.append(closes.get(i, n))
+        elif word == "}" and len(blocks) > 1:
+            blocks.pop()
+        if word != "(" or not i or kind == "none":
+            continue
+        name_at = i - 1
+        if words[name_at] == ">":       # Map<T>(
+            depth = 0
+            while name_at >= max(0, i - 60):
+                depth += (words[name_at] == ">") - (words[name_at] == "<")
+                name_at -= 1
+                if not depth:
+                    break
+        if name_at < 0 or not CS_IDENT.fullmatch(words[name_at]) or words[name_at] in CS_NOT_NAMES:
+            continue
+        end = closes.get(i, n)
+        function = declared(i, name_at, end)
+        if function:
+            if function[0]:
+                begins[function[1]] = (function[2], "function", function[0])
+            continue
+        if kind != "function":
+            continue
+        receiver = None
+        if words[name_at - 1:name_at] == ["."] and name_at > 1:
+            receiver = name_at - 1
+            if words[receiver - 1] in ("?", "!"):
+                receiver -= 1
+        call = {"name": words[name_at].lstrip("@"), "open": i, "end": end, "receiver": receiver, "function": owner,
+                "new": words[name_at - 1:name_at] == ["new"], "cite": f"{rel}:{line_of(raw[name_at][1])}"}
+        tokens["calls"][end] = call
+        owner["calls"].append(call)
+        if call["name"].startswith("Map"):
+            stop = end_of(i + 1, (",", ")"), 40)
+            value = _cs_string(words[i + 1:stop]) if stop else None
+            if isinstance(value, tuple):
+                classes[-1].setdefault("wanted", set()).update(p[-2] for p in value if isinstance(p, tuple) and len(p) > 1)
+
+
+class _Scope:
+    """A function with what its parameters stand for in one call of it."""
+
+    def __init__(self, function, given, parent):
+        self.function, self.given, self.parent = function, given, parent
+        self.values = {}    # the end of a call -> what it returns
+        self.depth = parent.depth + 1 if parent else 0
+
+
+class _Minimal:
+    """The routes of minimal APIs: app.MapGet("/a", ...), with the paths of the groups they are mapped on.
+
+    A route's path is only known from where its method is called, so this follows the calls from each method
+    that nothing else calls. What a variable, a parameter or a call stands for is None when it isn't
+    something that routes are mapped on, else the paths it may be at, with None for one that isn't known."""
+
+    def __init__(self, app):
+        self.app = app
+        self.scopes = {}
+        self.targets = {}      # a call's id -> the functions it may mean, and whether it is a call on an instance
+        self.level = 0
+        self.named = {}
+        for function in app.functions:
+            if function["parent"] or function["builds"] or any(kind == "app" for _, kind, _ in function["params"]):
+                self.named.setdefault(function["name"], []).append(function)
+
+    def busy(self, steps=1):
+        self.app.steps += steps
+        return self.app.steps > ASPNET_STEPS
+
+    def scope(self, function, given, parent=None):
+        key = (id(function), tuple(given), id(parent))
+        if key not in self.scopes:
+            self.scopes[key] = _Scope(function, dict(zip((name for name, _, _ in function["params"]), given)), parent)
+        return self.scopes[key]
+
+    def start(self, function):
+        """The scope of a function that nothing in the project calls: its routes are at the root."""
+        parent = self.start(function["parent"]) if function["parent"] else None
+        inside = _Scope(function, {}, None)
+        given = [("",) if kind == "app" else self.path(inside, *default, 0) if kind == "path" and default else None
+                 for _, kind, default in function["params"]]
+        return self.scope(function, self.module(function, given), parent)
+
+    def module(self, function, given):
+        """A Carter module may name the path of its routes in its constructor: base("/users")."""
+        base = function["owner"].get("base_path")
+        if not base or function["name"] != "AddRoutes":
+            return given
+        tokens, start, end = base
+        function = dict(function, tokens=tokens, sets={}, params=[], parent=None)
+        path = self.path(_Scope(function, {}, None), start, end, 0)
+        return [self.join(value, path) if isinstance(value, tuple) else value for value in given]
+
+    def join(self, prefixes, path):
+        return tuple(dict.fromkeys(None if prefix is None or path is None or len(prefix) + len(path) > 2000 else
+                                   _join_path(prefix, path) if prefix or path else "" for prefix in prefixes))
+
+    def lookup(self, scope, name, at):
+        """What sets a name at a position: (the scope, "set" or "given", which), or None."""
+        while scope:
+            entries = scope.function["sets"].get(name, ())
+            i = bisect.bisect_right(entries, at, key=lambda entry: entry[0])
+            while i > 0 and not self.busy():
+                i -= 1
+                if at < entries[i][3]:
+                    return scope, "set", entries[i]
+            if name in scope.given:
+                return scope, "given", scope.given[name]
+            at = scope.function["start"]    # a local function uses the variables around it
+            scope = scope.parent
+        return None
+
+    def arguments(self, call):
+        """The position of each argument of a call, as (its name or None, start, end)."""
+        if "arguments" not in call:
+            tokens = call["function"]["tokens"]
+            words, closes = tokens["words"], tokens["closes"]
+            found, start, i = [], call["open"] + 1, call["open"] + 1
+            while i <= call["end"] and i < len(words) and not self.busy():
+                if i == call["end"] or words[i] == ",":
+                    if i > start:
+                        named = CS_IDENT.fullmatch(words[start]) and words[start + 1] == ":" and words[start + 2] != ":"
+                        found.append((words[start], start + 2, i) if named else (None, start, i))
+                    start = i + 1
+                i = closes.get(i, i) + 1
+            call["arguments"] = found
+        return call["arguments"]
+
+    def path(self, scope, start, end, at):
+        """The text of a string expression, or None when it isn't known."""
+        if end - start > 200 or self.level > 40 or self.busy(end - start):
+            return None
+        value = _cs_string(scope.function["tokens"]["words"][start:end])
+        if not isinstance(value, tuple):
+            return value
+        out = ""
+        for piece in value:
+            if isinstance(piece, tuple):
+                found = self.lookup(scope, piece[0], at) if len(piece) == 1 else None
+                if found and found[1] == "set":
+                    self.level += 1
+                    _, first, last, _, call = found[2]
+                    piece = self.path(found[0], first, last, first) if call is None else None
+                    self.level -= 1
+                elif found:
+                    piece = found[2]
+                else:
+                    piece = self.app.constant(scope.function["owner"], piece, 0)
+            if not isinstance(piece, str) or len(out) + len(piece) > 2000:
+                return None
+            out += piece
+        return out
+
+    def value(self, scope, start, end, at):
+        """What an expression stands for."""
+        if self.level > 40 or self.busy():
+            return None
+        self.level += 1
+        found = self._value(scope, start, end, at)
+        self.level -= 1
+        return found
+
+    def _value(self, scope, start, end, at):
+        tokens = scope.function["tokens"]
+        words, closes = tokens["words"], tokens["closes"]
+        while start < end and not self.busy():
+            if words[start] == "await":
+                start += 1
+            elif words[end - 1] == "!":
+                end -= 1
+            elif words[start] == "(" and closes.get(start) == end - 1:
+                start, end = start + 1, end - 1
+            elif words[start] == "(" and closes.get(start, end) < end - 1 and CS_IDENT.fullmatch(words[closes[start] + 1]):
+                start = closes[start] + 1      # a cast
+            else:
+                break
+        if end - start < 2:
+            return () if words[start:end] in (["null"], ["default"]) else self.variable(scope, words[start], at) if (
+                end > start) else None
+        marks = []
+        i = start
+        while i < end and len(marks) < 2 and not self.busy():
+            if words[i] == "?" and words[i + 1] not in (".", "["):
+                if words[i + 1] == "?":       # a ?? b
+                    left = self.value(scope, start, i, at)
+                    return left if left and None not in left else self.either(left, self.value(scope, i + 2, end, at))
+                marks = [i]
+            elif words[i] == ":" and marks:   # a ? b : c
+                marks.append(i)
+            i = closes.get(i, i) + 1
+        if len(marks) == 2:
+            test = words[start:min(marks[0], start + 8)]
+            sides = [(marks[0] + 1, marks[1]), (marks[1] + 1, end)]
+            if test[1:] in (["is", "null"], ["=", "=", "null"], ["is", "not", "null"], ["!", "=", "null"]):
+                tested = self.variable(scope, test[0], at)
+                if tested is not None and None not in tested:
+                    missing = (tested == ()) == ("not" not in test and "!" not in test)
+                    return self.value(scope, *sides[0 if missing else 1], at)
+            return self.either(self.value(scope, *sides[0], at), self.value(scope, *sides[1], at))
+        return self.result(scope, end) if words[end - 1] == ")" else None
+
+    def either(self, one, other):
+        return other if one is None else one if other is None else tuple(dict.fromkeys(one + other))[:50]
+
+    def variable(self, scope, name, at):
+        found = self.lookup(scope, name.lstrip("@"), at)
+        if not found:
+            return None
+        if found[1] == "given":
+            return found[2] if isinstance(found[2], tuple) else None
+        position, start, end, _, call = found[2]
+        if call is not None:       # the parameter of app.UseEndpoints(endpoints => ...)
+            self.result(found[0], call + 1)
+            return self.receiver(found[0], found[0].function["tokens"]["calls"][call])
+        value = self.value(found[0], start, end, start)
+        if value is None:
+            words = found[0].function["tokens"]["words"]
+            return (None,) if words[start - 3] in MINIMAL_TYPES else None     # RouteGroupBuilder group = ...
+        return value
+
+    def receiver(self, scope, call):
+        """What a call is made on. When that is a call too, its result is known already."""
+        end = call["receiver"]
+        if end is None:
+            return None
+        tokens = scope.function["tokens"]
+        words = tokens["words"]
+        if words[end - 1] == ")":
+            if end - 1 in tokens["calls"]:
+                return scope.values.get(end - 1)
+            return self.value(scope, tokens["opens"].get(end - 1, end), end, call["open"])
+        if words[end - 2:end - 1] == ["."] or not CS_IDENT.fullmatch(words[end - 1]):
+            return None
+        return self.variable(scope, words[end - 1], call["open"])
+
+    def result(self, scope, end):
+        """What the call that ends before `end` returns."""
+        calls = scope.function["tokens"]["calls"]
+        words = scope.function["tokens"]["words"]
+        chain = []
+        end -= 1
+        while end in calls and end not in scope.values and not self.busy():     # a.B().C().D()
+            chain.append(calls[end])
+            scope.values[end] = (None,)      # for a call that needs its own result
+            end = (calls[end]["receiver"] or 0) - 1
+            if end < 0 or words[end] != ")":
+                break
+        for call in reversed(chain):
+            end = call["end"]
+            scope.values[end] = self.returned(scope, call)
+        return scope.values.get(end)
+
+    def returned(self, scope, call):
+        name, on = call["name"], self.receiver(scope, call)
+        words = scope.function["tokens"]["words"]
+        given = self.arguments(call)
+        if call["new"]:
+            return None
+        if name == "MapGroup" and on is not None and given:
+            return self.join(on, self.path(scope, *given[0][1:], call["open"]))
+        functions = self.means(scope, call, on)
+        built = None
+        for function in functions if self.level < 20 else ():
+            if not function["builds"]:
+                continue
+            inner = self.enter(scope, call, function, on)
+            for start, end in function["returns"][:20]:
+                built = self.either(built, self.value(inner, start, end, end))
+            built = built or (None,)
+        if functions or on is not None:
+            return built if functions else on
+        # the app itself, such as builder.Build()
+        return ("",) if name.startswith("Build") or words[call["open"] - 3:call["open"]] == [
+            "WebApplication", ".", "Create"] else None
+
+    def means(self, scope, call, on):
+        """The functions of the project that a call may mean."""
+        key = id(call)
+        if key not in self.targets:
+            self.targets[key] = [], False
+            self.targets[key] = self._means(scope, call, on)
+        return self.targets[key][0]
+
+    def _means(self, scope, call, on):
+        name = "AddRoutes" if call["name"] == "MapCarter" else call["name"]
+        named = self.named.get(name)
+        if not named or name in MINIMAL_METHODS or self.busy(len(named)):
+            return [], False
+        given = len(self.arguments(call))
+        owner = scope.function["owner"]
+
+        def takes(function, more):
+            params = function["params"]
+            needed = sum(default is None for _, _, default in params)
+            return needed <= given + more <= len(params) and not self.busy()
+
+        if call["name"] == "MapCarter":
+            return [f for f in named if len(f["params"]) == 1 and not f["static"]], True
+        end = call["receiver"]
+        if end is None:
+            around = scope
+            while around:       # a local function
+                local = [f for f in named if f["parent"] is around.function and takes(f, 0)]
+                if local:
+                    return local, False
+                around = around.parent
+            found = [f for f in named if not f["parent"] and takes(f, 0)]
+            for one in self.app.chain(owner)[0]:
+                own = [f for f in found if f["owner"] is one]
+                if own:
+                    return own, False
+            return [f for f in found if any(isinstance(names, tuple) and names and f["owner"]["name"] == names[-1]
+                                            for uses in owner["uses"] for names in uses)], False
+        found = [f for f in named if not f["parent"]]
+        words = scope.function["tokens"]["words"]
+        last = words[end - 1]
+        if last == ")" and end - 1 in scope.function["tokens"]["calls"]:
+            made = scope.function["tokens"]["calls"][end - 1]
+            last = made["name"] if made["new"] else last
+        own = [f for f in found if f["owner"]["name"] == last and takes(f, 0)] if on is None else []
+        if own:
+            return self.closest(owner, own), False
+        extensions = [f for f in found if f["extension"] and takes(f, 1)]
+        if on is None:
+            if any(self.value(scope, start, end, call["open"]) is not None for _, start, end in self.arguments(call)[:10]):
+                methods = [f for f in found if not f["static"] and takes(f, 0)]
+                if methods:
+                    return methods, True
+        return self.closest(owner, extensions), False
+
+    def closest(self, owner, functions):
+        owners = list({id(f["owner"]): f["owner"] for f in functions}.values())
+        best = {id(one) for one in (self.app.nearest(owner, owners) if len(owners) > 1 else owners)}
+        return [f for f in functions if id(f["owner"]) in best]
+
+    def enter(self, scope, call, function, on):
+        """The scope of a function as a call gives it."""
+        params = function["params"]
+        given = [None] * len(params)
+        told = [False] * len(params)
+        i = 0
+        if call["name"] == "MapCarter" or function["extension"] and len(params) and (
+                on is not None or len(self.arguments(call)) < sum(default is None for _, _, default in params)):
+            given[0], told[0], i = on, True, 1
+        if call["name"] != "MapCarter":
+            for name, start, end in self.arguments(call):
+                if name is not None:
+                    i = next((j for j, param in enumerate(params) if param[0] == name), len(params))
+                if i < len(params):
+                    kind = params[i][1]
+                    told[i] = True
+                    if kind:
+                        read = self.value if kind == "app" else self.path
+                        given[i] = read(scope, start, end, call["open"])
+                i += 1
+        inside = _Scope(function, {}, None)
+        for i, (_, kind, default) in enumerate(params):
+            if kind == "app" and given[i] is None:
+                given[i] = (None,) if told[i] or default is None else ()
+            elif kind == "path" and not told[i] and default:
+                given[i] = self.path(inside, *default, 0)
+        parent = scope if function["parent"] else None
+        while parent and parent.function is not function["parent"]:
+            parent = parent.parent
+        return self.scope(function, self.module(function, given), parent)
+
+    def routes(self):
+        functions = self.app.functions
+        if not any(call["name"] in MINIMAL_METHODS or call["name"] == "MapMethods"
+                   for function in functions for call in function["calls"]):
+            return []
+        called = {}       # a function's id -> the calls that may mean it
+        for function in functions:
+            scope = self.start(function)
+            for call in function["calls"]:
+                if self.busy():
+                    return []
+                if call["name"] in self.named or call["name"] == "MapCarter":
+                    self.result(scope, call["end"] + 1)
+                    for target in self.means(scope, call, self.receiver(scope, call)):
+                        called.setdefault(id(target), (target, []))[1].append(call)
+        for target, calls in called.values():
+            # module.Map(app) in one server doesn't reach the modules of another one
+            if any(self.targets[id(call)][1] for call in calls):
+                callers = {id(call["function"]["owner"]): call["function"]["owner"] for call in calls}
+                near = {id(one) for one in self.app.nearest(target["owner"], list(callers.values()))}
+                for call in calls:
+                    if self.targets[id(call)][1] and id(call["function"]["owner"]) not in near:
+                        self.targets[id(call)] = [f for f in self.targets[id(call)][0] if f is not target], True
+        def outside(function):
+            """Is it called by a package, which may add a prefix? One that implements an interface is; Carter's
+            modules and the Configure of a Startup are known to get the app."""
+            return bool(function["owner"]["base"]) and function["name"] not in ("AddRoutes", "Configure") and not (
+                function["static"]) and any(kind == "app" for _, kind, _ in function["params"])
+
+        # one that is passed on as a value, as in Configure(Users.Map), is called with a group that isn't known,
+        # and a project's own MapGet(handler, path) with a path that isn't
+        mentioned = {name for function in functions for name in function["mentions"]} & self.named.keys()
+        mentioned |= MINIMAL_METHODS.keys()
+        rows = []
+        for scope in self.scopes.values():
+            scope.values.clear()
+        todo = [(self.start(f), f["listed"]) for f in reversed(functions)
+                if id(f) not in called and not f["parent"] and not outside(f)
+                and not (f["name"] in mentioned and any(kind == "app" for _, kind, _ in f["params"]))]
+        done = set()
+        while todo:
+            scope, listed = todo.pop()
+            listed = listed or scope.function["listed"]
+            if (id(scope), listed) in done:
+                continue
+            done.add((id(scope), listed))
+            for call in scope.function["calls"]:
+                if self.busy():
+                    return rows
+                name = call["name"]
+                if name not in MINIMAL_METHODS and name not in ("MapMethods", "MapCarter") and name not in self.named:
+                    continue
+                self.result(scope, call["end"] + 1)
+                on = self.receiver(scope, call)
+                if name in MINIMAL_METHODS or name == "MapMethods":
+                    given = self.arguments(call)
+                    if on is None or not listed or len(given) < 2:
+                        continue
+                    path = self.path(scope, *given[0][1:], call["open"])
+                    methods = [MINIMAL_METHODS[name]] if name != "MapMethods" else self.methods(scope, *given[1][1:])
+                    for whole in self.join(on, path):
+                        if whole is not None:
+                            whole = _aspnet_path(whole, "[controller]", "[action]")
+                            rows.extend((method, whole.rstrip("/") or "/", call["cite"]) for method in methods)
+                    continue
+                for function in self.means(scope, call, on):
+                    if scope.depth < 30 and len(self.scopes) < 20_000:
+                        todo.append((self.enter(scope, call, function, on), listed))
+        return rows
+
+    def methods(self, scope, start, end):
+        """The methods in the second argument of MapMethods, a list of strings and HttpMethods.Get."""
+        words = scope.function["tokens"]["words"][start:min(end, start + 60)]
+        found = [w[1:-1] for w in words if CS_STRING.fullmatch(w)]
+        found += [words[i + 2] for i in range(len(words) - 2) if words[i:i + 2] == ["HttpMethods", "."]]
+        return [method.upper() for method in found if method.isalpha()]
+
+
 def _aspnet_rows(classes, listed=lambda found: True):
-    """The routes of the listed classes; the others are there for their base classes and constants."""
-    return _AspNet(classes, listed).routes()
+    """The routes of the listed classes; the others are there for their base classes, their constants and
+    the route groups they pass on."""
+    app = _AspNet(classes, listed)
+    return app.routes() + _Minimal(app).routes()
 
 
 def _collect_aspnet(text, rel):
-    """Read attribute routes from the ASP.NET Core controllers of one C# file."""
+    """Read the routes of the ASP.NET Core controllers and minimal APIs of one C# file."""
     return _aspnet_rows(_aspnet_classes(text, rel))
 
 
 def _aspnet_app(checkout, base):
-    """The routes of the ASP.NET Core controllers under base. A base class, a part of a partial class or a
-    class of constants is looked up in the whole checkout, as projects often keep them in a shared folder."""
+    """The routes of the ASP.NET Core controllers and minimal APIs under base. A base class, a part of a
+    partial class, a class of constants or the caller of a method that maps routes is looked up in the whole
+    checkout, as projects often keep them in a shared folder."""
     classes = []
     listed = set()
+    read = set()
     elsewhere = {}   # class name -> files not read yet that declare it
 
     def scan(root, every):
@@ -1573,17 +2224,22 @@ def _aspnet_app(checkout, base):
                 text = stream.read()
             if every:
                 listed.add(rel)
-                if "Route" in text or "Http" in text or "Controller" in text:
+                if "Route" in text or "Http" in text or "Controller" in text or MINIMAL_FILE.search(text):
                     classes.extend(_aspnet_classes(text, rel))
                     continue
+            elif minimal and MINIMAL_FILE.search(text) and not MINIMAL_TESTS.search(rel):
+                read.add(rel)
+                classes.extend(_aspnet_classes(text, rel))
+                continue
             for name in set(CS_CLASS.findall(text)):
                 elsewhere.setdefault(name, []).append((f, rel))
 
+    minimal = False
     scan(base, True)
+    minimal = any(found.get("functions") for found in classes)
     if os.path.realpath(base) != os.path.realpath(checkout) and classes:
         scan(checkout, False)
     known = {c["name"] for c in classes}
-    read = set()
     for found in classes:    # grows while it is read
         wanted = [found["base"][0]] if found["base"] and found["base"][0] not in known else []
         if found["partial"] and found["file"] in listed:
@@ -1592,6 +2248,8 @@ def _aspnet_app(checkout, base):
                   *(value for declared in found["actions"] for _, value in declared["routes"])]
         wanted += sorted({piece[-2] for value in values if isinstance(value, tuple)
                           for piece in value if isinstance(piece, tuple) and len(piece) > 1})
+        wanted += sorted(found.get("wanted", ()))
+        wanted += sorted({names[-1] for names in found["uses"] if isinstance(names, tuple) and names})
         for name in wanted:
             for f, rel in elsewhere.pop(name, ()):
                 if rel not in read:

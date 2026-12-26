@@ -352,8 +352,8 @@ summary. Anywhere else, `changes.py --comment FILE` writes the comment as Markdo
 paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
 
 `routes.py` also reads ASP.NET Core controllers in C#: class `[Route]` paths and method
-`[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpPatch]` and `[HttpDelete]` paths. The path is the
-first unnamed argument or `Template = ...`, so named arguments such as `Name` and `Order` are
+`[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpPatch]`, `[HttpDelete]` and `[AcceptVerbs]` paths. The
+path is the first unnamed argument or `Template = ...`, so named arguments such as `Name` and `Order` are
 ignored, and a method `[Route]` supplies the path when its `[Http...]` attribute has none. A
 computed method `[Route]` skips the method. An empty method path is the class path, or `/` when the
 class has none.
@@ -361,15 +361,25 @@ class has none.
 action name, method paths starting with `/` or `~/` replace the class path, `{id:int}` and `{id?}`
 are written as `{id}`, and `{*rest}` or `{**rest}` are written as `{rest:path}`. It cites the
 method's line, skips computed paths (string constants, below, are read) and methods with no path on
-themselves or their class, and does not read minimal APIs or prefixes added when the server starts.
+themselves or their class, and does not read conventional routes or prefixes added when the server starts.
 
 A controller without a `[Route]` takes the one of its nearest base class, which can be in another file or
 outside the folder you read, and it also lists the methods it inherits, under its own name. A partial
 class is read as one, whichever file holds its `[Route]`. An abstract or generic class lists nothing
 itself. A path can be built from string constants, as in `[Route(Paths.Api + "/users")]` or
-`[HttpGet($"{Paths.Users}/{{id}}")]`; the constants can be in any C# file of the repository. When the
-class path is computed another way, or comes from a project's own attribute such as `[ApiRoute]`, only
-method paths starting with `/` or `~/` are listed.
+`[HttpGet($"{Paths.Users}/{{id}}")]`; the constants (`const` or `static readonly`, also through
+`using static`) can be in any C# file of the repository. When the class path is computed another way, or
+comes from a project's own attribute such as `[ApiRoute]`, only method paths starting with `/` or `~/` are
+listed.
+
+It reads ASP.NET Core minimal APIs too: `MapGet`, `MapPost`, `MapPut`, `MapPatch`, `MapDelete` and
+`MapMethods`, on the app or on a `MapGroup`. It follows a group through variables and into the methods it
+is passed to, in any file of the repository: extension methods such as `api.MapUsers()`, modules called
+through an interface, and Carter modules. A method that nothing in the repository calls is listed as if it
+were called with the app itself. When a path or the group it is mapped on isn't certain, the route is left
+out: a path passed second to the project's own `MapGet(handler, path)`, a prefix made from a type's name,
+or an endpoint class that only a package calls, as the package may add a prefix. `Map`, `MapFallback` and
+what libraries map, such as health checks and SignalR hubs, are not listed.
 
 `routes.py` reads NestJS controllers in `.ts` files. It combines the `@Controller` path, given as a
 string, a list of strings or `{ path }`, with the path of each method's `@Get`, `@Post`, `@Put`,

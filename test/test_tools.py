@@ -511,6 +511,7 @@ public class UsersController : Controller
         expected = [
             "GET /api/v1/users app/Users.cs:7",
             "GET /api/v1/users/{id} app/Users.cs:9",
+            "PUT /late app/Users.cs:15",
             "POST /mine/{id} app/Users.cs:11",
         ]
         self.assertEqual(self.aspnet(shared__Paths=paths, app__Users=users), expected)
@@ -543,6 +544,152 @@ public class UsersController : Controller
     public class InnerController : Controller { [HttpGet("b")] public int B() => 1; }
 }
 '''), ["GET /base/a Items.cs:2", "GET /outer/b Outer.cs:5"])
+
+    def test_routes_aspnet_minimal_apis_and_groups(self):
+        self.assertEqual(self.aspnet(Program='''using Shop;
+const string Root = "/api";
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+// app.MapGet("/commented", () => 1);
+app.MapGet("/", () => "app.MapGet(\\"/quoted\\")");
+app.MapGet<Item>("health/{id:int?}", async (int id) => { return Results.Ok(id); }).WithName("health");
+app.MapMethods("/both", new[] { "GET", HttpMethods.Post }, () => 1);
+app.MapGet(Computed(), () => 1);
+var api = app.MapGroup(Root).RequireAuthorization();
+var users = api.MapGroup("/users");
+users.MapGet("/", () => 1);
+users.MapPut("{**path}", () => 1).AllowAnonymous();
+api.MapGroup("a").WithTags("a").MapGroup("b").MapDelete("c", () => 1);
+if (app.Environment.IsDevelopment()) { var users = app.MapGroup("/dev"); users.MapPatch("x", () => 1); }
+users.MapPost($"{Root}/new", () => 1);
+app.MapGroup(Computed()).MapGet("lost", () => 1);
+app.UseEndpoints(endpoints => { endpoints.MapGet("/old", () => 1); });
+Local(api);
+Around();
+app.Run();
+static void Local(RouteGroupBuilder group) => group.MapGet("local", () => 1);
+void Around() { users.MapGet("around", () => 1); }
+'''), ["GET / Program.cs:6", "DELETE /api/a/b/c Program.cs:14", "GET /api/local Program.cs:22",
+      "GET /api/users Program.cs:12", "POST /api/users/api/new Program.cs:16",
+      "GET /api/users/around Program.cs:23", "PUT /api/users/{path:path} Program.cs:13",
+      "GET /both Program.cs:8", "POST /both Program.cs:8", "PATCH /dev/x Program.cs:15",
+      "GET /health/{id} Program.cs:7", "GET /old Program.cs:18"])
+
+    def test_routes_aspnet_minimal_apis_follow_the_group_into_methods(self):
+        files = {
+            "host__Program": '''var app = WebApplication.CreateBuilder(args).Build();
+var api = app.MapGroup("/api").Versioned();
+api.MapUsers().MapGet("extra", () => 1);
+Orders.Map(api.MapGroup("orders"), path: "all");
+new Files().Map(app);
+app.MapGroup("/mod").MapModules();
+Unknown(app.MapGroup(Settings.Path));
+Lost.Map(app.MapGroup(Settings.Path));
+mapper.Map(app.ToString());
+''',
+            "users__Users": '''namespace Shop.Users;
+public static class Endpoints {
+  public static RouteGroupBuilder Versioned(this RouteGroupBuilder group) { group.WithTags("x"); return group.MapGroup("v1"); }
+  public static RouteGroupBuilder MapUsers(this IEndpointRouteBuilder routes) {
+    var group = routes.MapGroup("users");
+    group.MapGet("{id}", Get);
+    return group;
+  }
+  static IResult Get(int id) { return Results.Ok(id); }
+}
+''',
+            "users__Orders": '''static class Orders {
+  internal static void Map(IEndpointRouteBuilder app, string path, string more = "/more") {
+    app.MapGet(path, () => 1); app.MapGet(path + more, () => 1); }
+}
+class Files { public void Map(IEndpointRouteBuilder app) { app.MapGet("files", () => 1); } }
+class Lost { public static void Map(IEndpointRouteBuilder app) { app.MapGet("lost", () => 1); } }
+''',
+            "users__Modules": '''interface IModule { void Add(IEndpointRouteBuilder app); }
+class A : IModule { public void Add(IEndpointRouteBuilder app) => app.MapGet("a", () => 1); }
+class B : IModule { void IModule.Add(IEndpointRouteBuilder app) => app.MapGet("b", () => 1); }
+static class Modules {
+  public static IApplicationBuilder MapModules(this WebApplication app, RouteGroupBuilder? group = null) {
+    IEndpointRouteBuilder on = group is null ? app : group;
+    foreach (var module in All()) { module.Add(on); }
+    return app;
+  }
+}
+''',
+            "Shop__Tests__Users": '''class T { void Run() { var app = WebApplication.Create(); app.MapUsers(); app.MapGet("/test", () => 1); } }''',
+        }
+        expected = ["GET /api/v1/orders/all users/Orders.cs:3", "GET /api/v1/orders/all/more users/Orders.cs:3",
+                    "GET /api/v1/users/extra host/Program.cs:3", "GET /api/v1/users/{id} users/Users.cs:6",
+                    "GET /files users/Orders.cs:5", "GET /mod/a users/Modules.cs:2",
+                    "GET /mod/b users/Modules.cs:3"]
+        self.assertEqual(self.aspnet(**files), expected)
+        # the group is looked up in the whole checkout, whichever part of it is read
+        self.assertEqual(self.aspnet("host"), expected)
+        self.assertEqual(self.aspnet("users"), [row for row in expected if " users/" in row])
+
+    def test_routes_aspnet_minimal_api_modules_keep_to_their_server(self):
+        module = '''namespace %s; class %s : IEndpoint { public void Map(IEndpointRouteBuilder app) { app.MapGet("%s", () => 1); } }'''
+        host = '''var app = WebApplication.CreateBuilder(args).Build();
+var group = app.MapGroup("/%s");
+foreach (var one in app.Services.GetServices<IEndpoint>()) one.Map(group);'''
+        self.assertEqual(self.aspnet(
+            shop__Program=host % "shop", shop__Users=module % ("Shop", "Users", "users"),
+            blog__Program=host % "blog", blog__Posts=module % ("Blog", "Posts", "posts"),
+            lib__Alone=module % ("Lib", "Alone", "alone")),
+            ["GET /blog/alone lib/Alone.cs:1", "GET /blog/posts blog/Posts.cs:1",
+             "GET /shop/alone lib/Alone.cs:1", "GET /shop/users shop/Users.cs:1"])
+
+    def test_routes_aspnet_minimal_api_path_that_is_not_certain_is_left_out(self):
+        self.assertEqual(self.aspnet(
+            Program='''var app = builder.BuildWithDefaults();
+app.MapGroup("/api").Configure(Users.Map);
+var group = app.MapGroup("/v1");
+group = Pick(group);
+group.MapGet("picked", () => 1);
+Orders.Map(group);
+foreach (var name in names) { app.MapGroup($"/{name}").MapGet("named", () => 1); }
+app.MapGet(List, "list");
+app.MapGet("/known", () => 1);
+RouteGroupBuilder Pick(RouteGroupBuilder group) { return groups[0]; }''',
+            Users='static class Users { public static void Map(RouteGroupBuilder g) { g.MapGet("users", () => 1); } }',
+            Orders='static class Orders { public static void Map(RouteGroupBuilder g) { g.MapGet("orders", () => 1); } }',
+            Found='class Found : IEndpoint { public void Map(IEndpointRouteBuilder b) { b.MapGet("found", () => 1); } }',
+            Helpers='''static class Helpers { public static void MapGet(this WebApplication app, Delegate handler, string path = "") {
+  app.MapGet(path, handler); } }'''),
+            ["GET /known Program.cs:9"])
+
+    def test_routes_aspnet_carter_modules(self):
+        self.assertEqual(self.aspnet(
+            Program='var app = WebApplication.CreateBuilder(args).Build();\napp.MapGroup("/api").MapCarter();',
+            Users='''public class Users : CarterModule {
+  public Users() : base("/users") { WithTags("Users"); }
+  public override void AddRoutes(IEndpointRouteBuilder app) { app.MapGet("/{id}", (int id) => id); }
+}
+public class Home : ICarterModule { public void AddRoutes(IEndpointRouteBuilder app) => app.MapGet("/home", () => 1); }'''),
+            ["GET /api/home Users.cs:5", "GET /api/users/{id} Users.cs:3"])
+
+    def test_routes_aspnet_accept_verbs_and_other_constants(self):
+        self.assertEqual(self.aspnet(
+            Paths='''namespace Shop.Shared;
+public static class Paths {
+  public static readonly string Api = "/api", Items = Api + "/items";
+  public static string Users => Api + "/users";
+  public static string Orders { get; } = $"{Api}/orders";
+  public static string Changes = "/changes";
+}''',
+            Items='''using static Shop.Shared.Paths;
+[Route(Items)]
+public class ItemsController {
+  [AcceptVerbs("GET", "post", Route = "find")] public int Find() => 1;
+  [AcceptVerbs("PUT"), Route("save")] public int Save() => 1;
+  [AcceptVerbs("PATCH")] public int Edit() => 1;
+  [HttpGet(Users)] public int ByUser() => 1;
+  [HttpGet(Orders)] public int ByOrder() => 1;
+  [HttpGet(Changes)] public int Changed() => 1;
+}'''),
+            ["PATCH /api/items Items.cs:6", "GET /api/items/find Items.cs:4", "POST /api/items/find Items.cs:4",
+             "PUT /api/items/save Items.cs:5",
+             "GET /api/orders Items.cs:8", "GET /api/users Items.cs:7"])
 
     def test_routes_aspnet_unknown_class_path_lists_only_absolute_paths(self):
         body = '{ [HttpGet("list")] public int List() => 1;\n[HttpGet("~/health")] public int Health() => 1; }\n'
@@ -2206,6 +2353,7 @@ class HostileInput(unittest.TestCase):
             with unittest.mock.patch.object(routes, "ASPNET_STEPS", 50_000):
                 return scan()
 
+        app = "var app = builder.Build();\n"
         cases = {
             "unbalanced tuples": (lambda: routes._collect_aspnet(
                 '[Route("api")]\nclass C {\n' + 'Task<(int, int)> Get();\n' * n + "}\n", "C.cs"), []),
@@ -2242,6 +2390,21 @@ class HostileInput(unittest.TestCase):
             "every method in every class": (lambda: len(routes._collect_aspnet(
                 "abstract class B {" + '[HttpGet("a")] int G() => 1;\n' * 5000 + "}"
                 + "class D : B { }\n" * 5000, "C.cs")) <= routes.ASPNET_STEPS, True),
+            "imported classes": (lambda: limited(lambda: routes._collect_aspnet(
+                "".join(f"using static A{i}.B;\n" for i in range(n))
+                + "".join(f"class C{i} {{ [HttpGet(x{i})] int G() => 1; }}\n" for i in range(n // 10)), "C.cs")), []),
+            "nested map calls": (lambda: routes._collect_aspnet(app + "app.MapGet(" * (n // 2), "C.cs"), []),
+            "a chain of groups": (lambda: routes._collect_aspnet(
+                app + "app" + '.MapGroup("a")' * (n // 2) + '.MapGet("x", 1);', "C.cs"), []),
+            "a group set again and again": (lambda: routes._collect_aspnet(
+                app + 'app = app.MapGroup("a");\n' * (n // 4) + 'app.MapGet("x", 1);', "C.cs"), []),
+            "methods in methods": (lambda: routes._collect_aspnet(
+                "class C { " + "A B(WebApplication a) => " * (n // 4), "C.cs"), []),
+            "groups that double": (lambda: limited(lambda: len(routes._collect_aspnet("class C {" + "".join(
+                f'void F{i}(WebApplication a) {{ F{i + 1}(a.MapGroup("a")); F{i + 1}(a.MapGroup("b")); }}\n'
+                for i in range(n // 40)) + "}", "C.cs"))), 0),
+            "one method name in every class": (lambda: limited(lambda: len(routes._collect_aspnet(
+                'class C { void F(WebApplication a) { m.F(a); a.MapGet("x", 1); } }\n' * (n // 8), "C.cs"))), 0),
         }
         for name, (scan, expected) in cases.items():
             with self.subTest(case=name):
