@@ -351,6 +351,17 @@ summary. Anywhere else, `changes.py --comment FILE` writes the comment as Markdo
 `routes.py` reads Spring controllers in Java and Kotlin. It combines literal class and method
 paths, keeps variables such as `{id}` and cites the method name. It skips computed paths.
 
+`routes.py` also reads ASP.NET Core controllers in C#: literal class `[Route]` paths and method
+`[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpPatch]` and `[HttpDelete]` paths. The path is the
+first unnamed argument or `Template = ...`, so named arguments such as `Name` and `Order` are
+ignored, and a method `[Route]` supplies the path when its `[Http...]` attribute has none. A
+computed method `[Route]` skips the method. An empty template is the root path `/`.
+`[controller]` and `[action]` are filled in lower case, with an `Async` ending dropped from the
+action name, method paths starting with `/` or `~/` replace the class path, `{id:int}` and `{id?}`
+are written as `{id}`, and `{*rest}` or `{**rest}` are written as `{rest:path}`. It cites the
+method's line, skips computed paths and methods with no path on themselves or their class, and does
+not read minimal APIs or prefixes added when the server starts.
+
 `routes.py` reads NestJS controllers in `.ts` files. It combines the `@Controller` path, given as a
 string, a list of strings or `{ path }`, with the path of each method's `@Get`, `@Post`, `@Put`,
 `@Patch`, `@Delete` or `@All` (as `ANY`), keeps variables such as `:id` and cites the method's line.

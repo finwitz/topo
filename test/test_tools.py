@@ -186,6 +186,227 @@ class Orders {
                              ["DELETE", prefix + "/{id}", "src/Orders.kt:9"]])
         self.assertCountEqual(rows, expected)
 
+    def test_routes_aspnet_controllers(self):
+        self.repo.write("src/UsersController.cs", '''[ApiController]
+[Route("api/[controller]")]
+public class UsersController : ControllerBase
+{
+    [HttpGet]
+    public IActionResult List() => Ok();
+
+    [HttpGet("{id:int}")]
+    public IActionResult Get(int id) => Ok();
+
+    [HttpGet("~/health")]
+    public IActionResult Health() => Ok();
+
+    [HttpPost, Authorize]
+    public IActionResult Create([FromBody] User user) => Ok();
+
+    [HttpPut("/override/{id?}")]
+    [HttpDelete("/override/{id}")]
+    public IActionResult Edit(int id) => Ok();
+}
+''')
+        self.repo.commit()
+        out = os.path.join(self.t, "aspnet.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/api/users", "src/UsersController.cs:6"],
+            ["POST", "/api/users", "src/UsersController.cs:15"],
+            ["GET", "/api/users/{id}", "src/UsersController.cs:9"],
+            ["GET", "/health", "src/UsersController.cs:12"],
+            ["DELETE", "/override/{id}", "src/UsersController.cs:19"],
+            ["PUT", "/override/{id}", "src/UsersController.cs:19"],
+        ])
+
+    def test_routes_aspnet_action_tokens_catch_alls_and_skips(self):
+        self.repo.write("src/OrdersController.cs", '''[Route("[controller]/[action]")]
+public class OrdersController : Controller
+{
+    [HttpPatch]
+    public IActionResult Change() => Ok();
+
+    [HttpGet("/absolute")]
+    public IActionResult Absolute() => Ok();
+
+    [HttpPost(BASE + "/computed")]
+    public IActionResult Computed() => Ok();
+
+    // [HttpGet("/commented")]
+    /* [HttpPost("/blocked")] */
+    private const string Example = "[HttpDelete(\\"/quoted\\")]";
+
+    [HttpPost("files/{*rest}")]
+    [HttpGet("older/{**rest}/{name?}")]
+    [Authorize(Roles = "admin,user")]
+    public IActionResult Files() => Ok();
+}
+''')
+        self.repo.commit()
+        out = os.path.join(self.t, "aspnet_tokens.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/absolute", "src/OrdersController.cs:8"],
+            ["PATCH", "/orders/change", "src/OrdersController.cs:5"],
+            ["POST", "/orders/files/files/{rest:path}", "src/OrdersController.cs:20"],
+            ["GET", "/orders/files/older/{rest:path}/{name}", "src/OrdersController.cs:20"],
+        ])
+
+    def test_routes_aspnet_named_arguments_keep_routes(self):
+        self.repo.write("src/WeatherController.cs", '''[ApiController]
+[Route("[controller]")]
+public class WeatherController : ControllerBase
+{
+    [HttpGet(Name = "GetWeatherForecast")]
+    public IActionResult List() => Ok();
+
+    [HttpGet("{id}", Name = "GetUser", Order = 1)]
+    public IActionResult Get(int id) => Ok();
+
+    [HttpPost(BASE + "/computed", Name = "Add")]
+    public IActionResult Add() => Ok();
+
+    [HttpDelete(Order = 2)]
+    public IActionResult Remove() => Ok();
+}
+''')
+        self.repo.commit()
+        out = os.path.join(self.t, "aspnet_named.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["DELETE", "/weather", "src/WeatherController.cs:15"],
+            ["GET", "/weather", "src/WeatherController.cs:6"],
+            ["GET", "/weather/{id}", "src/WeatherController.cs:9"],
+        ])
+
+    def test_routes_aspnet_skips_actions_without_route_path(self):
+        self.repo.write("src/HomeController.cs", '''public class HomeController : Controller
+{
+    [HttpPost]
+    public IActionResult Edit() => Ok();
+
+    [HttpGet("")]
+    public IActionResult Root() => Ok();
+
+    [HttpGet("about")]
+    public IActionResult About() => Ok();
+}
+
+[Route("")]
+public class EmptyRouteController : Controller
+{
+    [HttpPost]
+    public IActionResult Save() => Ok();
+
+    [HttpGet("ping")]
+    public IActionResult Ping() => Ok();
+}
+''')
+        self.repo.commit()
+        out = os.path.join(self.t, "aspnet_unrouted.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/", "src/HomeController.cs:7"],
+            ["POST", "/", "src/HomeController.cs:17"],
+            ["GET", "/about", "src/HomeController.cs:10"],
+            ["GET", "/ping", "src/HomeController.cs:20"],
+        ])
+
+    def test_routes_aspnet_computed_method_route_skips_action(self):
+        self.repo.write("src/UsersController.cs", '''[Route("api/[controller]")]
+public class UsersController : Controller
+{
+    [HttpGet]
+    [Route(ApiRoutes.Users.GetAll)]
+    public IActionResult GetAll() => Ok();
+
+    [HttpGet]
+    [Route("all")]
+    public IActionResult List() => Ok();
+}
+''')
+        self.repo.commit()
+        out = os.path.join(self.t, "aspnet_computed_method_route.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/api/users/all", "src/UsersController.cs:10"],
+        ])
+
+    def test_routes_aspnet_tuple_return_cites_action_line(self):
+        self.repo.write("src/ItemsController.cs", '''[Route("api/[controller]")]
+public class ItemsController : Controller
+{
+    [HttpGet]
+    public Task<(int, int)> Get() => Task.FromResult((1, 2));
+
+    [HttpGet("one")]
+    public Task<(int, int)> One() => Task.FromResult((1, 2));
+}
+''')
+        self.repo.commit()
+        out = os.path.join(self.t, "aspnet_tuple.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/api/items", "src/ItemsController.cs:5"],
+            ["GET", "/api/items/one", "src/ItemsController.cs:8"],
+        ])
+
+    def test_routes_aspnet_method_route_supplies_missing_http_path(self):
+        self.repo.write("src/UsersController.cs", '''[Route("api/users")]
+public class UsersController : Controller
+{
+    [HttpGet]
+    [Route("list")]
+    public IActionResult List() => Ok();
+
+    [Route("bulk/{id?}")]
+    [HttpPost]
+    public IActionResult Bulk(int id) => Ok();
+
+    [HttpGet("single")]
+    [Route("ignored")]
+    public IActionResult Single() => Ok();
+}
+''')
+        self.repo.commit()
+        out = os.path.join(self.t, "aspnet_method_route.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["POST", "/api/users/bulk/{id}", "src/UsersController.cs:10"],
+            ["GET", "/api/users/list", "src/UsersController.cs:6"],
+            ["GET", "/api/users/single", "src/UsersController.cs:14"],
+        ])
+
+    def test_routes_aspnet_async_action_names_and_generic_constraints(self):
+        self.repo.write("src/ItemsController.cs", '''public interface IStore<T> where T : class
+{
+    T Get();
+}
+
+[Route("api/[controller]")]
+public class ItemsController : Controller
+{
+    [HttpGet]
+    [Route("[action]")]
+    public IActionResult ListItemsAsync() => Ok();
+}
+''')
+        self.repo.commit()
+        out = os.path.join(self.t, "aspnet_async.json")
+        r = tool("routes.py", self.repo.root, "src", "--out", out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(Path(out).read_text(encoding="utf-8")), [
+            ["GET", "/api/items/listitems", "src/ItemsController.cs:11"],
+        ])
+
     def rails(self, routes, *more):
         """[(method, path, line)] of an app with this config/routes.rb and these other config files."""
         with tempfile.TemporaryDirectory() as t:
@@ -1764,6 +1985,21 @@ class HostileInput(unittest.TestCase):
                 self.assertEqual(scan(), expected)
                 self.assertLess(time.perf_counter() - start, 1)
 
+    def test_aspnet_reader_stays_linear_on_unclosed_generics(self):
+        import routes
+        n = 20000
+        cases = {
+            "unbalanced tuples": (lambda: routes._collect_aspnet(
+                '[Route("api")]\nclass C {\n' + 'Task<(int, int)> Get();\n' * n + "}\n", "C.cs"), []),
+            "unclosed generics": (lambda: routes._collect_aspnet(
+                '[Route("api")]\nclass C {\n' + 'Task<(' * n, "C.cs"), []),
+        }
+        for name, (scan, expected) in cases.items():
+            with self.subTest(case=name):
+                start = time.perf_counter()
+                self.assertEqual(scan(), expected)
+                self.assertLess(time.perf_counter() - start, 1)
+
     def test_rails_reader_stays_linear_on_odd_input(self):
         import routes
         n = 20000
@@ -1796,6 +2032,8 @@ class HostileInput(unittest.TestCase):
             "laravel": lambda: list(routes._collect_laravel("<?php\n" + "Route::get('/a', f());\n" * n, "web.php")),
             "spring": lambda: list(routes._collect_spring(
                 "@RestController\nclass C {\n" + '@GetMapping("/a") void a() {}\n' * n + "}\n", "C.java")),
+            "aspnet": lambda: list(routes._collect_aspnet(
+                '[Route("api")]\nclass C {\n' + '[HttpGet("/a")] void a() {}\n' * n + "}\n", "C.cs")),
             "rails": lambda: routes._collect_rails(
                 "Rails.application.routes.draw do\n" + 'get "a"\n' * n + "end\n", "routes.rb"),
         }
@@ -1807,6 +2045,7 @@ class HostileInput(unittest.TestCase):
                 self.assertEqual(len(rows), n)
                 self.assertEqual((rows[0][2], rows[-1][2]), {"laravel": ("web.php:2", f"web.php:{n + 1}"),
                                                              "spring": ("C.java:3", f"C.java:{n + 2}"),
+                                                             "aspnet": ("C.cs:3", f"C.cs:{n + 2}"),
                                                              "rails": ("routes.rb:2", f"routes.rb:{n + 1}")}[name])
 
     def test_skim_reads_a_large_file_once(self):

@@ -31,6 +31,14 @@ shallow, with literal only:, except:, param: and path:. The config/routes/ files
 a concern's routes are listed for each resource that uses it, at the concern's own line. An optional part,
 as in /top(/:length), gives a path without it and one with it. devise_for, mount, loops, computed paths, a
 concern that is a gem's object and an engine's own routes are left out.
+ASP.NET Core in C# uses literal class [Route("...")] paths and method [HttpGet], [HttpPost], [HttpPut],
+[HttpPatch] and [HttpDelete] paths. The path is the first unnamed argument or Template = ..., and Name
+and Order are ignored; a method [Route] supplies the path when the [Http...] attribute has none, and a
+computed method [Route] skips the method. An empty template is the root path.
+[controller] and [action] are filled in lower case, with an Async suffix dropped from the action name,
+{id:int} and {id?} are written as {id} and {*rest} as {rest:path}; method paths starting with / or ~/
+replace the class path, computed paths are skipped, a method with no path on itself or its class is
+skipped, and minimal APIs are not read.
 Paths come out as declared, with the router prefix; tests and vendor/ folders are skipped. Read the
 result: a route registered dynamically will not appear.
 
@@ -928,6 +936,305 @@ def _collect_spring(text, rel):
         i += 1
 
 
+# Consume comments and strings before looking for attributes, so examples inside them are never routes.
+# An unclosed one runs to the end of the file, so no input makes the scan quadratic.
+CS_TOKEN = re.compile(
+    r'//[^\n]*|/\*.*?(?:\*/|\Z)'
+    r'|@\$?"(?:""|[^"])*"?|\$@"(?:""|[^"])*"?'
+    r'|\$?"(?:\\.|[^"\\\n])*"?'
+    r"|'(?:\\.|[^'\\\n])*'?"
+    r'|@?[A-Za-z_]\w*|\w+|[^\s]', re.S)
+CS_STRING = re.compile(r'"(?:\\.|[^"\\\n])*"|@"(?:""|[^"])*"', re.S)
+CS_IDENT = re.compile(r"@?[A-Za-z_]\w*")
+ASPNET_METHODS = {"HttpGet": "GET", "HttpPost": "POST", "HttpPut": "PUT",
+                  "HttpPatch": "PATCH", "HttpDelete": "DELETE"}
+ASPNET_CATCH_ALL = re.compile(r"\{\*{1,2}([A-Za-z_]\w*)\}")
+ASPNET_PARAM = re.compile(r"\{([A-Za-z_]\w*)(?::[^{}]*)?\??\}")
+ASPNET_NO_PATH = object()
+
+
+def _cs_attributes(words, i):
+    """Parse the attribute list at words[i] == "["; return its (name, argument tokens) pairs and the next index."""
+    depth = 0
+    j = i
+    while j < len(words):
+        if words[j] == "[":
+            depth += 1
+        elif words[j] == "]":
+            depth -= 1
+            if depth == 0:
+                break
+        j += 1
+    if j == i + 2 and CS_IDENT.fullmatch(words[i + 1]):
+        name = words[i + 1].lstrip("@")
+        if name.endswith("Attribute"):
+            name = name[:-9]
+        return [(name, None)], j + 1
+    parts = []
+    current = []
+    paren = brace = bracket = 0
+    for word in words[i + 1:j]:
+        if word == "(":
+            paren += 1
+        elif word == ")":
+            paren -= 1
+        elif word == "{":
+            brace += 1
+        elif word == "}":
+            brace -= 1
+        elif word == "[":
+            bracket += 1
+        elif word == "]":
+            bracket -= 1
+        if word == "," and not (paren or brace or bracket):
+            parts.append(current)
+            current = []
+        else:
+            current.append(word)
+    if current:
+        parts.append(current)
+    attrs = []
+    for part in parts:
+        if len(part) >= 2 and re.fullmatch(r"[A-Za-z_]\w*", part[0]) and part[1] == ":":
+            part = part[2:]
+        end = 0
+        while end < len(part) and CS_IDENT.fullmatch(part[end]):
+            end += 1
+            if end < len(part) and part[end] == ".":
+                end += 1
+            else:
+                break
+        if not end or (end == len(part) and part[end - 1] == "."):
+            continue
+        name = part[end - 1].lstrip("@")
+        if name.endswith("Attribute"):
+            name = name[:-9]
+        args = None
+        if end < len(part) and part[end] == "(":
+            close = end
+            depth = 0
+            while close < len(part):
+                if part[close] == "(":
+                    depth += 1
+                elif part[close] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                close += 1
+            args = part[end + 1:close]
+        attrs.append((name, args))
+    return attrs, j + 1
+
+
+def _cs_literal(tokens):
+    """The value of a literal attribute argument, or None when the argument is computed."""
+    if not tokens:
+        return ""
+    if len(tokens) != 1 or not CS_STRING.fullmatch(tokens[0]):
+        return None
+    raw = tokens[0]
+    if raw.startswith("@"):
+        return raw[2:-1].replace('""', '"')
+    return re.sub(r"\\(.)", r"\1", raw[1:-1])
+
+
+def _aspnet_arguments(tokens):
+    """Split an attribute's argument tokens at commas that are not inside brackets."""
+    parts, current = [], []
+    depth = 0
+    for token in tokens:
+        if token in ("(", "[", "{"):
+            depth += 1
+        elif token in (")", "]", "}"):
+            depth -= 1
+        elif token == "," and depth == 0:
+            parts.append(current)
+            current = []
+            continue
+        current.append(token)
+    if current:
+        parts.append(current)
+    return parts
+
+
+def _aspnet_template(args):
+    """The route template of an ASP.NET attribute, ASPNET_NO_PATH when no path is given, or None when
+    it is computed. An empty string is the root path, not a missing path.
+
+    The first unnamed argument is the path. A named Template argument is the path too; other named
+    arguments, such as Name and Order, are ignored.
+    """
+    if args is None:
+        return ASPNET_NO_PATH
+    template = ASPNET_NO_PATH
+    for part in _aspnet_arguments(args):
+        if not part:
+            continue
+        if len(part) >= 2 and re.fullmatch(r"[A-Za-z_]\w*", part[0]) and part[1] == "=":
+            if part[0].lower() == "template":
+                literal = _cs_literal(part[2:])
+                if literal is None:
+                    return None
+                if template is ASPNET_NO_PATH:
+                    template = literal
+            continue
+        return _cs_literal(part)
+    return template
+
+
+def _aspnet_path(template, controller, action):
+    """Fill controller and action tokens and simplify route parameters."""
+    if "[" in template:
+        template = re.sub(r"\[controller\]", controller, template, flags=re.I)
+        template = re.sub(r"\[action\]", action, template, flags=re.I)
+    if "{" in template:
+        template = ASPNET_PARAM.sub(r"{\1}", template)
+        template = ASPNET_CATCH_ALL.sub(r"{\1:path}", template)
+    return template
+
+
+def _aspnet_join(class_template, method_template, controller, action):
+    """Combine a controller's route with a method's route, letting an absolute method path replace it."""
+    class_path = _aspnet_path(class_template, controller, action)
+    method_path = _aspnet_path(method_template, controller, action)
+    if class_path.startswith("~/"):
+        class_path = class_path[1:]
+    if method_path.startswith("~/"):
+        method_path = method_path[1:]
+    if method_path.startswith("/"):
+        return _join_path("", method_path)
+    return _join_path(class_path, method_path)
+
+
+def _collect_aspnet(text, rel):
+    """Read attribute routes from ASP.NET Core controllers in one C# file."""
+    if "Route" not in text and "Http" not in text:
+        return []
+    raw = [(m.group(), m.start()) for m in CS_TOKEN.finditer(text)
+           if not m.group().startswith(("//", "/*"))]
+    words = [w for w, _ in raw]
+    line_of = _line_of(text)
+    rows = []
+    stack = []       # class contexts (dict), namespace blocks (None) and method bodies ("body")
+    pending = []
+    header = None
+    in_member = False
+    i = 0
+    while i < len(raw):
+        word = words[i]
+        top = stack[-1] if stack else None
+        if top == "body":
+            if word == "{":
+                stack.append("body")
+            elif word == "}":
+                stack.pop()
+                pending.clear()
+            i += 1
+            continue
+        if header is not None:
+            if word == "{":
+                stack.append(header)
+                header = None
+            i += 1
+            continue
+        if in_member:
+            if word == "{":
+                stack.append("body")
+                in_member = False
+            elif word == ";":
+                in_member = False
+            i += 1
+            continue
+        if word == "[":
+            attrs, i = _cs_attributes(words, i)
+            pending.extend(attrs)
+            continue
+        if (
+            word == "class"
+            and isinstance(top, (dict, type(None)))
+            and i + 1 < len(words)
+            and CS_IDENT.fullmatch(words[i + 1])
+            and words[i + 1] not in {"where", "new", "class", "struct"}
+        ):
+            name = words[i + 1]
+            controller = name[:-10] if name.lower().endswith("controller") else name
+            prefixes = []
+            route_seen = False
+            for attr_name, args in pending:
+                if attr_name == "Route":
+                    route_seen = True
+                    literal = _aspnet_template(args)
+                    if literal is not None and literal is not ASPNET_NO_PATH:
+                        prefixes.append(literal)
+            header = {"name": controller.lower(), "prefixes": prefixes if route_seen else [None]}
+            pending = []
+            i += 2
+            continue
+        if word == "(" and isinstance(top, dict):
+            back = i - 1
+            generics = 0
+            while back >= 0:
+                token = words[back]
+                if token in (";", "{", "}"):
+                    back = -1
+                    break
+                if token == ">":
+                    generics += 1
+                elif token == "<":
+                    if not generics:
+                        back = -1
+                        break
+                    generics -= 1
+                elif not generics and CS_IDENT.fullmatch(token):
+                    break
+                back -= 1
+            if back < 0:
+                i += 1
+                continue
+            member = words[back].lstrip("@")
+            line = line_of(raw[back][1])
+            action = member[:-5] if member.endswith("Async") and len(member) > 5 else member
+            action = action.lower()
+            method_routes = []
+            method_route_seen = False
+            for attr_name, args in pending:
+                if attr_name == "Route":
+                    method_route_seen = True
+                    literal = _aspnet_template(args)
+                    if literal is not None and literal is not ASPNET_NO_PATH:
+                        method_routes.append(literal)
+            for attr_name, args in pending:
+                method = ASPNET_METHODS.get(attr_name)
+                if method is None:
+                    continue
+                template = _aspnet_template(args)
+                if template is None:
+                    continue
+                if template is ASPNET_NO_PATH:
+                    templates = method_routes if method_route_seen else [None]
+                else:
+                    templates = [template]
+                for method_template in templates:
+                    for class_template in top["prefixes"]:
+                        if class_template is None and method_template is None:
+                            continue
+                        rows.append((method, _aspnet_join(class_template or "", method_template or "",
+                                                           top["name"], action), f"{rel}:{line}"))
+            pending = []
+            in_member = True
+            i += 1
+            continue
+        if word == "{":
+            stack.append("body" if isinstance(top, dict) else None)
+            pending.clear()
+        elif word == "}":
+            if stack:
+                stack.pop()
+            pending.clear()
+        i += 1
+    return rows
+
+
 # NestJS declares routes with decorators on a @Controller class. Strings and comments are one token
 # each, so a decorator inside either is never read; an unclosed one runs to the end of its line or file.
 NEST_TOKEN = re.compile(
@@ -1637,6 +1944,9 @@ def collect(checkout, folder="."):
     for f in sorted(walk(base, (".java", ".kt"))):
         with open(f, encoding="utf-8", errors="replace") as stream:
             rows.extend(_collect_spring(stream.read(), os.path.relpath(f, checkout).replace(os.sep, "/")))
+    for f in sorted(walk(base, (".cs",))):
+        with open(f, encoding="utf-8", errors="replace") as stream:
+            rows.extend(_collect_aspnet(stream.read(), os.path.relpath(f, checkout).replace(os.sep, "/")))
     ts_texts = {}
     for f in sorted(walk(base, (".ts",))):
         with open(f, encoding="utf-8", errors="replace") as stream:
