@@ -497,6 +497,9 @@ const LAUNCH_SKIP_CODE = 77;
       if (problems.length) failed = true;
     }
   }
-  await browser.close();
+  // Every result is in by now, so closing gets 5 seconds. An installed Chrome can start its updater, which
+  // keeps Chrome's error output open for minutes after Chrome has quit, and Playwright waits for that.
+  // Exiting ends a browser that is still running and removes its temporary profile.
+  await Promise.race([browser.close(), new Promise(done => setTimeout(done, 5000))]);
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
