@@ -2220,6 +2220,11 @@ class HostileInput(unittest.TestCase):
                 "C.cs"), []),
             "constants in every class": (lambda: len(routes._collect_aspnet(
                 'namespace N { class P { const string A = "a"; } }\n[Route(P.A)] class C { }\n' * n, "C.cs")), 0),
+            "an import for each class": (lambda: routes._collect_aspnet(
+                "".join(f"using A{i};\n" for i in range(n)) + "class C { }\n" * n, "C.cs"), []),
+            "constants in a long namespace": (lambda: routes._collect_aspnet(
+                "namespace " + ".".join("a" * 499) + " {" + 'class P { const string A = "a"; }\n' * (n // 10)
+                + "".join(f"[Route(x.a.P.A)] class C{i} {{ }}\n" for i in range(n // 10)) + "}", "C.cs"), []),
             "one long expression": (lambda: routes._collect_aspnet(
                 'class C { const string A = "aaaaaaaa"; [HttpGet(A' + " + A" * n + ")] int G() => 1; }", "C.cs"), []),
             "open holes": (lambda: routes._collect_aspnet(

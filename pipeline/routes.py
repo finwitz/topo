@@ -1397,12 +1397,13 @@ class _AspNet:
             key = (found["space"], found["path"], found["arity"], None if found["partial"] else number)
             if key not in whole:
                 whole[key] = dict(found, actions=list(found["actions"]), constants=dict(found["constants"]),
-                                  uses=set(found["uses"]), listed=listed(found))
+                                  uses=[found["uses"]], listed=listed(found))
                 continue
             one = whole[key]
             one["actions"] += found["actions"]
             one["constants"].update(found["constants"])
-            one["uses"] |= found["uses"]
+            if one["uses"][-1] is not found["uses"]:   # the classes of a file share one set
+                one["uses"].append(found["uses"])
             one["base"] = one["base"] or found["base"]
             one["abstract"] |= found["abstract"]
             one["listed"] |= listed(found)
@@ -1413,6 +1414,7 @@ class _AspNet:
         self.holding = {}   # (class name, constant) -> the classes with both
         for number, one in enumerate(self.classes):
             one["number"] = number
+            one["scope"] = (one["space"], one["file"], tuple(map(id, one["uses"])))
             self.named.setdefault((one["name"], one["arity"]), []).append(one)
             for constant in one["constants"]:
                 self.holding.setdefault((one["name"], constant), []).append(one)
@@ -1433,7 +1435,7 @@ class _AspNet:
                     break
                 shared += 1
             inside = not space or (one["space"] + ".").startswith(space + ".")
-            this = (len(space) + 2 if inside else 1 if space in one["uses"] else 0, shared)
+            this = (len(space) + 2 if inside else 1 if any(space in uses for uses in one["uses"]) else 0, shared)
             if rank is None or this > rank:
                 best, rank = [other], this
             elif this == rank:
@@ -1442,7 +1444,7 @@ class _AspNet:
 
     def base_of(self, one):
         """The base class, None when it isn't in the project, or False when it isn't certain which it is."""
-        key = (one["base"], one["space"], one["file"])
+        key = (one["base"], one["scope"])
         if key not in self.found:
             others = self.named.get(one["base"], ())
             best = self.nearest(one, others)
@@ -1462,7 +1464,8 @@ class _AspNet:
 
     def constant(self, one, names, depth):
         """The value of a constant as class `one` names it, or None."""
-        key = (one["number"], names)
+        # a name with its class means the same everywhere in a file's namespace
+        key = (one["scope"] if len(names) > 1 else one["number"], names)
         if key not in self.found and self.steps <= ASPNET_STEPS:
             self.found[key] = None   # a constant that needs itself has no value
             name = names[-1]
@@ -1482,7 +1485,7 @@ class _AspNet:
 
     def within(self, one, names):
         """Is `names` the end of the class's full name?"""
-        self.steps += 1
+        self.steps += 1 + len(one["space"]) // 50
         full = tuple(one["space"].split(".")) + one["path"]
         return self.steps <= ASPNET_STEPS and full[-len(names):] == names
 
