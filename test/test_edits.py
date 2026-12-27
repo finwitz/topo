@@ -5,11 +5,12 @@ import difflib
 import os
 import re
 import sys
-import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(HERE, "..", "pipeline"), HERE]
 import edits  # noqa: E402
+from timing import within  # noqa: E402
 
 
 def hunks(old, new):
@@ -186,10 +187,9 @@ class ChangedNames(unittest.TestCase):
                             ("rs", 'r#"'), ("c", 'R"('), ("java", "a "), ("rs", "impl<"), ("cs", "[a"), ("js", "f() {\n")):
             for text in (piece * 60000, (piece + "\n") * 30000):
                 with self.subTest(lang=lang, piece=piece):
-                    start = time.perf_counter()
-                    edits.comment_lines(text, lang)
-                    edits.changed_names([({1: "x"}, {1: "y"})], lang, text, text)
-                    self.assertLess(time.perf_counter() - start, 3)
+                    with within(self, 3):
+                        edits.comment_lines(text, lang)
+                        edits.changed_names([({1: "x"}, {1: "y"})], lang, text, text)
 
 
 class PatchLines(unittest.TestCase):

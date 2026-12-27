@@ -10,11 +10,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import unittest
 import unittest.mock
 
-PIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline")
+HERE = os.path.dirname(os.path.abspath(__file__))
+PIPE = os.path.join(HERE, "..", "pipeline")
+sys.path.insert(0, HERE)
+from timing import within  # noqa: E402
 
 
 def sh(cwd, *args):
@@ -2304,9 +2306,8 @@ class HostileInput(unittest.TestCase):
             text = unit * 30000
             for name, pattern in patterns.items():
                 with self.subTest(tokens=name, unit=unit):
-                    start = time.perf_counter()
-                    sum(1 for _ in pattern.finditer(text))
-                    self.assertLess(time.perf_counter() - start, 1)
+                    with within(self, 1):
+                        sum(1 for _ in pattern.finditer(text))
         # an unclosed comment runs to the end of the file, as PHP reads it
         php = "<?php\nRoute::get('/a', f());\n/*\nRoute::get('/b', f());\n"
         self.assertEqual(list(routes._collect_laravel(php, "app/Http/routes.php")),
@@ -2325,9 +2326,8 @@ class HostileInput(unittest.TestCase):
         }
         for name, text in cases.items():
             with self.subTest(case=name):
-                start = time.perf_counter()
-                self.assertEqual(list(routes._js_mounts(text)), [])
-                self.assertLess(time.perf_counter() - start, 1)
+                with within(self, 1):
+                    self.assertEqual(list(routes._js_mounts(text)), [])
 
     def test_nestjs_reader_stays_linear_on_unclosed_calls(self):
         import routes
@@ -2341,9 +2341,8 @@ class HostileInput(unittest.TestCase):
         }
         for name, (scan, expected) in cases.items():
             with self.subTest(case=name):
-                start = time.perf_counter()
-                self.assertEqual(scan(), expected)
-                self.assertLess(time.perf_counter() - start, 1)
+                with within(self, 1):
+                    self.assertEqual(scan(), expected)
 
     def test_aspnet_reader_stays_linear_on_unclosed_generics(self):
         import routes
@@ -2408,9 +2407,8 @@ class HostileInput(unittest.TestCase):
         }
         for name, (scan, expected) in cases.items():
             with self.subTest(case=name):
-                start = time.perf_counter()
-                self.assertEqual(scan(), expected)
-                self.assertLess(time.perf_counter() - start, 1)
+                with within(self, 1):
+                    self.assertEqual(scan(), expected)
 
     def test_rails_reader_stays_linear_on_odd_input(self):
         import routes
@@ -2432,9 +2430,8 @@ class HostileInput(unittest.TestCase):
         }
         for name, text in cases.items():
             with self.subTest(case=name):
-                start = time.perf_counter()
-                self.assertEqual(routes._collect_rails("Rails.application.routes.draw do\n" + text, "r.rb"), [])
-                self.assertLess(time.perf_counter() - start, 2)
+                with within(self, 2):
+                    self.assertEqual(routes._collect_rails("Rails.application.routes.draw do\n" + text, "r.rb"), [])
 
     def test_routes_cite_lines_without_recounting_the_file(self):
         import routes
@@ -2451,9 +2448,8 @@ class HostileInput(unittest.TestCase):
         }
         for name, scan in cases.items():
             with self.subTest(framework=name):
-                start = time.perf_counter()
-                rows = scan()
-                self.assertLess(time.perf_counter() - start, 2)
+                with within(self, 2):
+                    rows = scan()
                 self.assertEqual(len(rows), n)
                 self.assertEqual((rows[0][2], rows[-1][2]), {"laravel": ("web.php:2", f"web.php:{n + 1}"),
                                                              "spring": ("C.java:3", f"C.java:{n + 2}"),
@@ -2484,9 +2480,8 @@ class HostileInput(unittest.TestCase):
             }
             for name, (scan, pick, count, first, last) in cases.items():
                 with self.subTest(case=name):
-                    started = time.perf_counter()
-                    rows = scan()
-                    self.assertLess(time.perf_counter() - started, 1)
+                    with within(self, 1):
+                        rows = scan()
                     self.assertEqual(len(rows), count)
                     if rows:
                         self.assertEqual((pick(rows[0]), pick(rows[-1])), (first, last))
