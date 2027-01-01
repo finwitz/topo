@@ -19,26 +19,35 @@ if (!fs.existsSync(page_)) { console.error(`smoke: no page at ${path.resolve(pag
 fs.mkdirSync(out, { recursive: true });
 
 const LAUNCH_SKIP_CODE = 77;
+// how long to wait for the browser to load, paint or answer before giving up. A busy computer, or a job in
+// the background, can need more than Playwright's 30 seconds; a fast one never waits this long.
+const LIMIT = 120000;
 
 (async () => {
   // Playwright's own Chromium first; when it is missing (never installed, or a cache cleanup removed it),
   // the Chrome or Edge installed on the machine, so the check still runs without a download
-  let browser, firstError;
+  let browser;
+  const errors = [];
   for (const channel of [undefined, 'chrome', 'msedge']) {
     try {
       browser = await chromium.launch(channel ? { channel } : {});
       if (channel) console.log(`smoke: Playwright's Chromium is missing; using the installed ${channel === 'chrome' ? 'Chrome' : 'Edge'}`);
       break;
     } catch (e) {
-      firstError = firstError || e;
+      const line = String((e && e.message) || e || '').split(/\r?\n/).find(l => l.trim()) || 'unknown error';
+      errors.push(`${channel || "Playwright's Chromium"}: ${line}`);
     }
   }
   if (!browser) {
-    const firstLine = String((firstError && firstError.message) || firstError || '').split(/\r?\n/).find(l => l.trim()) || 'unknown error';
     const cmd = `node test/smoke.cjs ${page_} ${out}${d3i > -1 ? ` --d3 ${args[d3i + 1]}` : ''}`;
-    console.error(`smoke: could not start headless Chromium, nor an installed Chrome or Edge (${firstLine}); run outside the sandbox: ${cmd}`);
+    console.error(`smoke: could not start headless Chromium, nor an installed Chrome or Edge (${errors.join('; ')}); run outside the sandbox: ${cmd}`);
     process.exit(LAUNCH_SKIP_CODE);
   }
+  const newContext = async options => {
+    const ctx = await browser.newContext(options);
+    ctx.setDefaultTimeout(LIMIT);
+    return ctx;
+  };
   let failed = false;
   const views = [
     ['desktop-light', { width: 1440, height: 860 }, 'light'],
@@ -48,7 +57,7 @@ const LAUNCH_SKIP_CODE = 77;
   for (const [name, viewport, scheme] of views) {
     // the phone view emulates a real device, so the page's viewport tag is honoured as on a phone
     const phone = name === 'phone' ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { deviceScaleFactor: 1 };
-    const ctx = await browser.newContext({ viewport, colorScheme: scheme, ...phone });
+    const ctx = await newContext({ viewport, colorScheme: scheme, ...phone });
     const page = await ctx.newPage();
     const problems = [];
     page.on('console', m => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
@@ -56,7 +65,7 @@ const LAUNCH_SKIP_CODE = 77;
     if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
     await page.goto('file://' + path.resolve(page_));
     // wait for the first painted frame: on a cold browser the first load can take longer than the pause below
-    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
     await page.evaluate(() => document.fonts && document.fonts.ready);
     await page.waitForTimeout(400);
     const shot = async f => page.screenshot({ path: path.join(out, `${name}-${f}.png`) });
@@ -145,13 +154,13 @@ const LAUNCH_SKIP_CODE = 77;
   }
   // P1: the Boundaries rail, a replay with its log, a command, the location line and a PNG of the view
   {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 } });
+    const ctx = await newContext({ viewport: { width: 1440, height: 860 } });
     const page = await ctx.newPage();
     const problems = [];
     page.on('pageerror', e => problems.push('page error: ' + e.message));
     if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
     await page.goto('file://' + path.resolve(page_));
-    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
     await page.evaluate(() => document.fonts && document.fonts.ready);
     await page.click('#btn-bounds'); await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'boundaries.png') });
@@ -175,10 +184,18 @@ const LAUNCH_SKIP_CODE = 77;
     const featured = await page.evaluate(() => window.__topo.FLOWS.some(f => f.featured));
     if (featured) {
       await page.evaluate(() => window.__topo.replay());
-      await page.waitForTimeout(4700);
-      const on = await page.evaluate(() => window.__topo.flowState());
+      const moved = await page.waitForFunction(() => window.__topo.flowState().step > 0).then(() => true, () => false);
+      // pause it in the same breath as reading its step: left running, it can move on by itself while a slow
+      // machine takes the screenshot, and Space then looks as if it had skipped a step
+      const on = await page.evaluate(() => {
+        const play = document.querySelector('#fc-play');
+        if (play.textContent === 'Pause') play.click();
+        return { ...window.__topo.flowState(), button: play.textContent };
+      });
+      await page.waitForTimeout(900); // the flight to the step
       await page.screenshot({ path: path.join(out, 'replay.png') });
-      if (!on.replay || on.step < 1 || on.log < 2) problems.push(`replay did not move on by itself: ${JSON.stringify(on)}`);
+      if (!moved || !on.replay || on.log < 2) problems.push(`replay did not move on by itself: ${JSON.stringify(on)}`);
+      if (!/^Play/.test(on.button)) problems.push(`the replay did not pause: ${JSON.stringify(on)}`);
       await page.keyboard.press(' '); await page.waitForTimeout(200);
       const spaced = await page.evaluate(() => window.__topo.flowState());
       if (spaced.step !== on.step + 1 && spaced.on) problems.push(`Space did not move the replay on: ${JSON.stringify(spaced)}`);
@@ -197,7 +214,7 @@ const LAUNCH_SKIP_CODE = 77;
     if (!png || png.type !== 'image/png' || png.size < 5000) problems.push(`PNG export: ${JSON.stringify(png)}`);
     // the SVG export: the command saves a .svg, which parses, has the view's size, names the boxes in view
     // and opens as an image
-    const download = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    const download = page.waitForEvent('download').catch(() => null);
     await page.keyboard.press('/'); await page.keyboard.type('export svg'); await page.keyboard.press('Enter');
     const saved = await download;
     if (!saved || !saved.suggestedFilename().endsWith('.svg')) problems.push(`the command "export svg" saved ${saved ? saved.suggestedFilename() : 'nothing'}`);
@@ -246,11 +263,11 @@ const LAUNCH_SKIP_CODE = 77;
   }
   // the theme control: light, dark, then back to the system's, kept across a reload
   {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, colorScheme: 'dark' });
+    const ctx = await newContext({ viewport: { width: 1440, height: 860 }, colorScheme: 'dark' });
     const page = await ctx.newPage();
     if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
     await page.goto('file://' + path.resolve(page_));
-    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
     const state = () => page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-theme'), paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim(), kept: localStorage.getItem('topo:theme') }));
     const seen = [];
     seen.push(await state());                                   // system, emulated dark
@@ -269,11 +286,11 @@ const LAUNCH_SKIP_CODE = 77;
   }
   // reduced motion: no particles, no frames once the view is still, and a fly-to that lands at once
   {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, reducedMotion: 'reduce' });
+    const ctx = await newContext({ viewport: { width: 1440, height: 860 }, reducedMotion: 'reduce' });
     const page = await ctx.newPage();
     if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
     await page.goto('file://' + path.resolve(page_));
-    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
     await page.waitForTimeout(600);
     const still = await page.evaluate(async () => {
       const f0 = window.__topo.frames(); await new Promise(r => setTimeout(r, 1000));
@@ -293,13 +310,13 @@ const LAUNCH_SKIP_CODE = 77;
   // engagement view: steps in process order and lined up across rows, the capability
   // highlight and the comparison in Insights (maps without a process skip this)
   {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 } });
+    const ctx = await newContext({ viewport: { width: 1440, height: 860 } });
     const page = await ctx.newPage();
     const problems = [];
     page.on('pageerror', e => problems.push('page error: ' + e.message));
     if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
     await page.goto('file://' + path.resolve(page_));
-    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
     const eng = await page.evaluate(() => {
       const N = window.__topo.NODES, rows = N.filter(n => n.stepRow);
       if (rows.length < 2) return null;
@@ -329,11 +346,11 @@ const LAUNCH_SKIP_CODE = 77;
   // a page that opens small (a pane still growing) fits the whole map once it grows,
   // and a view someone has moved keeps its zoom through a resize
   {
-    const ctx = await browser.newContext({ viewport: { width: 320, height: 240 } });
+    const ctx = await newContext({ viewport: { width: 320, height: 240 } });
     const page = await ctx.newPage();
     if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
     await page.goto('file://' + path.resolve(page_));
-    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
     await page.setViewportSize({ width: 1440, height: 860 });
     await page.waitForTimeout(300);
     const grown = await page.evaluate(() => { const k = window.__topo.state().k; window.__topo.goHome(); return k / window.__topo.state().k; });
@@ -355,11 +372,11 @@ const LAUNCH_SKIP_CODE = 77;
   // the top bar keeps every tool inside the window at any desktop width, and the level rail follows the view
   // down to a box with nothing inside (a function being read)
   {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 } });
+    const ctx = await newContext({ viewport: { width: 1440, height: 860 } });
     const page = await ctx.newPage();
     if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
     await page.goto('file://' + path.resolve(page_));
-    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
     const cut = [];
     for (let w = 721; w <= 1761; w += 40) {
       await page.setViewportSize({ width: w, height: 860 });
@@ -431,14 +448,14 @@ const LAUNCH_SKIP_CODE = 77;
         return b.scrollWidth > b.clientWidth + 1 ? 'cut off' : r.some(e => e.right > innerWidth + 0.5) ? 'cut off' : r.some((e, i) => i && r[i - 1].right > e.left + 0.5) ? 'on top of each other' : ''; };
       const problems = [];
       for (const [label, viewport, phone] of [['desktop', { width: 1440, height: 860 }, false], ['phone', { width: 390, height: 780 }, true]]) {
-        const ctx = await browser.newContext({ viewport, ...(phone ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true } : {}) });
+        const ctx = await newContext({ viewport, ...(phone ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true } : {}) });
         const page = await ctx.newPage();
         const bad = s => problems.push(`${label}: ${s}`);
         page.on('console', m => { if (['error', 'warning'].includes(m.type())) bad(m.text()); });
         page.on('pageerror', e => bad('page error: ' + e.message));
         if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
         await page.goto('file://' + file);
-        await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+        await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
         await page.waitForTimeout(500);
         const look = () => page.evaluate(() => ({ ...window.__topo.changes(), list: !document.getElementById('chg').hidden, bar: !document.getElementById('capbar').hidden && document.getElementById('capbar').innerText.replace(/\s+/g, ' '),
           wide: document.documentElement.scrollWidth > innerWidth || document.getElementById('chg-body').scrollWidth > document.getElementById('chg-body').clientWidth + 1 }));
@@ -478,10 +495,11 @@ const LAUNCH_SKIP_CODE = 77;
         await ctx.close();
       }
       {
-        const page = await browser.newPage({ viewport: { width: 1440, height: 860 } });
+        const ctx = await newContext({ viewport: { width: 1440, height: 860 } });
+        const page = await ctx.newPage();
         if (D3) await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({ body: D3, contentType: 'application/javascript' }));
         await page.goto('file://' + switched);
-        await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0, null, { timeout: 15000 });
+        await page.waitForFunction(() => window.__topo && window.__topo.state().visible > 0);
         for (const shown of [[], ['btn-features'], ['btn-changes'], ['btn-features', 'btn-changes']]) {
           await page.evaluate(on => { for (const id of ['btn-features', 'btn-changes']) document.getElementById(id).hidden = !on.includes(id); }, shown);
           for (let w = 721; w <= 1761; w += 20) {
@@ -491,7 +509,7 @@ const LAUNCH_SKIP_CODE = 77;
             if (wrong) problems.push(`beside a view switch (${shown.join(', ') || 'no more buttons'}): tools ${wrong} at ${w}px`);
           }
         }
-        await page.close();
+        await ctx.close();
       }
       console.log(`changes: ${problems.length ? 'FAILED ' + problems.join(' | ') : `one changed box and ${dep.size} that depend on it, listed, lit and put away again`}`);
       if (problems.length) failed = true;
